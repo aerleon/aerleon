@@ -112,6 +112,7 @@ SUPPORTED_TOKENS = frozenset(
         'hop_limit',
         'icmp_code',
         'icmp_type',
+        'ip_options',
         'stateless_reply',
         'logging',
         'loss_priority',
