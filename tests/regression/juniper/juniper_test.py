@@ -533,6 +533,38 @@ term good-term-1 {
   action:: accept
 }
 """
+IP_OPTIONS_TERM = """
+term ip-options-term {
+  ip-options:: any
+  counter:: drop-ipopt
+  action:: deny
+}
+"""
+IP_OPTIONS_MULTI_TERM = """
+term ip-options-multi-term {
+  ip-options:: router-alert 131 timestamp
+  action:: deny
+}
+"""
+IP_OPTIONS_INET_TERM = """
+term ip-options-inet-term {
+  ip-options:: any
+  restrict-address-family:: inet
+  action:: deny
+}
+"""
+BAD_IP_OPTIONS_TERM = """
+term bad-ip-options-term {
+  ip-options:: not-an-option
+  action:: deny
+}
+"""
+BAD_IP_OPTIONS_NUMBER_TERM = """
+term bad-ip-options-number-term {
+  ip-options:: 256
+  action:: deny
+}
+"""
 GOOD_FLEX_MATCH_TERM = """
 term flex-match-term-1 {
   protocol:: tcp
@@ -630,6 +662,7 @@ SUPPORTED_TOKENS = frozenset(
         'hop_limit',
         'icmp_code',
         'icmp_type',
+        'ip_options',
         'stateless_reply',
         'logging',
         'loss_priority',
@@ -1582,6 +1615,42 @@ class JuniperTest(parameterized.TestCase):
         print(output)
 
     @capture.stdout
+    def testIpOptions(self):
+        policy_text = GOOD_HEADER + IP_OPTIONS_TERM
+        jcl = juniper.Juniper(policy.ParsePolicy(policy_text, self.naming), EXP_INFO)
+        output = str(jcl)
+        self.assertIn('ip-options any;', output, output)
+        print(output)
+
+    def testIpOptionsMultiple(self):
+        policy_text = GOOD_HEADER + IP_OPTIONS_MULTI_TERM
+        jcl = juniper.Juniper(policy.ParsePolicy(policy_text, self.naming), EXP_INFO)
+        output = str(jcl)
+        self.assertIn('ip-options [ router-alert 131 timestamp ];', output, output)
+
+    def testIpOptionsMixed(self):
+        policy_text = GOOD_HEADER_MIXED + IP_OPTIONS_INET_TERM
+        jcl = juniper.Juniper(policy.ParsePolicy(policy_text, self.naming), EXP_INFO)
+        output = str(jcl)
+        # The term is rendered in the inet filter only.
+        self.assertEqual(output.count('ip-options any;'), 1, output)
+        inet6_filter = output[output.index('family inet6') :]
+        self.assertNotIn('ip-options-inet-term', inet6_filter, output)
+
+    def testFailIpOptionsInV6(self):
+        pol = policy.ParsePolicy(GOOD_HEADER_V6 + IP_OPTIONS_TERM, self.naming)
+        self.assertRaises(juniper.JuniperIpOptionsError, juniper.Juniper, pol, EXP_INFO)
+
+    def testFailIpOptionsMixedUnrestricted(self):
+        pol = policy.ParsePolicy(GOOD_HEADER_MIXED + IP_OPTIONS_TERM, self.naming)
+        self.assertRaises(juniper.JuniperIpOptionsError, juniper.Juniper, pol, EXP_INFO)
+
+    def testFailIpOptionsBadValue(self):
+        for term in (BAD_IP_OPTIONS_TERM, BAD_IP_OPTIONS_NUMBER_TERM):
+            pol = policy.ParsePolicy(GOOD_HEADER + term, self.naming)
+            self.assertRaises(juniper.JuniperIpOptionsError, juniper.Juniper, pol, EXP_INFO)
+
+    @capture.stdout
     def testMultipleForwardingClass(self):
         policy_text = GOOD_HEADER + GOOD_TERM_29
         jcl = juniper.Juniper(policy.ParsePolicy(policy_text, self.naming), EXP_INFO)
@@ -2100,6 +2169,11 @@ class JuniperYAMLTest(JuniperTest):
             HOPOPT_TERM=YAML_HOPOPT_TERM,
             HOPOPT_TERM_EXCEPT=YAML_HOPOPT_TERM_EXCEPT,
             FRAGOFFSET_TERM=YAML_FRAGOFFSET_TERM,
+            IP_OPTIONS_TERM=YAML_IP_OPTIONS_TERM,
+            IP_OPTIONS_MULTI_TERM=YAML_IP_OPTIONS_MULTI_TERM,
+            IP_OPTIONS_INET_TERM=YAML_IP_OPTIONS_INET_TERM,
+            BAD_IP_OPTIONS_TERM=YAML_BAD_IP_OPTIONS_TERM,
+            BAD_IP_OPTIONS_NUMBER_TERM=YAML_BAD_IP_OPTIONS_NUMBER_TERM,
             GOOD_FLEX_MATCH_TERM=YAML_GOOD_FLEX_MATCH_TERM,
             BAD_FLEX_MATCH_TERM_1=YAML_BAD_FLEX_MATCH_TERM_1,
             BAD_FLEX_MATCH_TERM_2=YAML_BAD_FLEX_MATCH_TERM_2,
@@ -2585,6 +2659,33 @@ YAML_FRAGOFFSET_TERM = """
   - name: good-term-1
     fragment-offset: 1-7
     action: accept
+"""
+YAML_IP_OPTIONS_TERM = """
+  - name: ip-options-term
+    ip-options: any
+    counter: drop-ipopt
+    action: deny
+"""
+YAML_IP_OPTIONS_MULTI_TERM = """
+  - name: ip-options-multi-term
+    ip-options: router-alert 131 timestamp
+    action: deny
+"""
+YAML_IP_OPTIONS_INET_TERM = """
+  - name: ip-options-inet-term
+    ip-options: any
+    restrict-address-family: inet
+    action: deny
+"""
+YAML_BAD_IP_OPTIONS_TERM = """
+  - name: bad-ip-options-term
+    ip-options: not-an-option
+    action: deny
+"""
+YAML_BAD_IP_OPTIONS_NUMBER_TERM = """
+  - name: bad-ip-options-number-term
+    ip-options: 256
+    action: deny
 """
 YAML_GOOD_FLEX_MATCH_TERM = """
   - name: flex-match-term-1
