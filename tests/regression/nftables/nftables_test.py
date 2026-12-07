@@ -545,9 +545,7 @@ class NftablesTest(parameterized.TestCase):
         """A mixed `protocol: icmp` term with no icmp-type renders `ip protocol
         icmp`, which nft refuses next to an ip6 address."""
         address_expr = ['ip daddr 192.0.2.1/32', 'ip6 daddr 2001:db8::1/128']
-        result = self.dummyterm.GroupExpressions(
-            address_expr, ['ip protocol icmp'], '', 'accept'
-        )
+        result = self.dummyterm.GroupExpressions(address_expr, ['ip protocol icmp'], '', 'accept')
         self.assertEqual(result, ['ip daddr 192.0.2.1/32 ip protocol icmp accept'])
         result = self.dummyterm.GroupExpressions(
             address_expr, ['meta l4proto icmpv6'], '', 'accept'
