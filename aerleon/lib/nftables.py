@@ -416,17 +416,21 @@ class Term(aclgenerator.Term):
             for addr in address_expr:
                 if pp_expr:
                     for pstat in pp_expr:
-                        if pstat.startswith('icmpv6 type'):
-                            # ICMPv6 must only pair with IPv6 address statements.
-                            if addr.startswith('ip6'):
-                                statement.append(addr + Add(pstat) + Add(options) + Add(verdict))
-                        elif pstat.startswith('icmp type'):
-                            # ICMPv4 must only pair with IPv4 address statements.
-                            if addr.startswith('ip '):
-                                statement.append(addr + Add(pstat) + Add(options) + Add(verdict))
-                        elif addr.startswith('ip '):
-                            statement.append(addr + Add(pstat) + Add(options) + Add(verdict))
-                        elif addr.startswith('ip6'):
+                        # A statement that only one family can match pairs
+                        # only with that family's addresses: nft rejects
+                        # `ip6 daddr ... ip protocol icmp` outright ("conflicting
+                        # network layer protocols"), and an ICMPv6 match on an
+                        # IPv4 address matches nothing. Other statements
+                        # (ports, meta l4proto) pair with both.
+                        if pstat.startswith(('icmp type', 'ip protocol')):
+                            family = 'ip '
+                        elif pstat.startswith(('icmpv6 type', 'meta l4proto icmpv6')):
+                            family = 'ip6'
+                        else:
+                            family = None
+                        if family and not addr.startswith(family):
+                            continue
+                        if addr.startswith('ip ') or addr.startswith('ip6'):
                             statement.append(addr + Add(pstat) + Add(options) + Add(verdict))
                 else:
                     statement.append(addr + Add(options) + Add(verdict))
