@@ -110,6 +110,7 @@ nav:
         - NFTables: reference/generators/nftables.md
         - Speedway: reference/generators/speedway.md
       - Nokia EDA: reference/generators/nokiaeda.md
+      - Nokia SR OS: reference/generators/nokiasros.md
       - NVUE API: reference/generators/nvueapi.md
       - OpenConfig:
         - Nokia SR Linux: reference/generators/nokiasrl.md

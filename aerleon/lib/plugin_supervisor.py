@@ -113,6 +113,7 @@ BUILTIN_GENERATORS: list[tuple] = [
     ('nftables',             'aerleon.lib.nftables',             'Nftables'),
     ('nokiaeda',             'aerleon.lib.nokiaeda',             'NokiaEDA'),
     ('nokiasrl',             'aerleon.lib.nokiasrl',             'NokiaSRLinux'),
+    ('nokiasros',            'aerleon.lib.nokiasros',            'NokiaSROS'),
     ('nvueapi',              'aerleon.lib.nvueapi',              'NvueApi'),
     ('gce',                  'aerleon.lib.gce',                  'GCE'),
     ('gcp_hf',               'aerleon.lib.gcp_hf',               'HierarchicalFirewall'),
@@ -121,6 +122,7 @@ BUILTIN_GENERATORS: list[tuple] = [
     ('k8s',                  'aerleon.lib.k8s',                  'K8s'),
     ('fortigate',            'aerleon.lib.fortigate',            'Fortigate'),
     ('proxmox',              'aerleon.lib.proxmox',              'Proxmox'),
+    ('windows_ipsec',        'aerleon.lib.windows_ipsec',        'WindowsIPSec'),
     # fmt: on
 ]
 

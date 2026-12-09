@@ -42,6 +42,7 @@ The data primarily consists of:
 * Nokia
     * Nokia EDA (nokiaeda)
     * Nokia SR Linux (nokiasrl)
+    * Nokia SR OS (nokiasros)
 * VMWare NSXV
 * Packet Filter
 * Palo Alto
