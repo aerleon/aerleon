@@ -31,7 +31,7 @@
       "type": "string"
     },
     "address": {
-      "description": "Specifies an IP address or CIDR IP address range expression.",
+      "description": "Specifies an IP address, a CIDR prefix or an inclusive address range such as 10.0.0.2-10.0.0.253 (short IPv4 form: 10.0.0.2-253). Ranges are expanded to the minimal list of CIDR prefixes.",
       "type": "string"
     },
     "fqdn": {

@@ -34,6 +34,72 @@ class NacaddrUnitTest(absltest.TestCase):
             'DEAD:BEEF:BABE:FACE:DEAF:FEED:C0DE:F001/64', 'An IPv6 Address', strict=False
         )
 
+    def testIPRange(self):
+        def expand(text):
+            return [str(x) for x in nacaddr.IPRange(text)]
+
+        self.assertListEqual(
+            expand('192.168.0.2-253'),
+            [
+                '192.168.0.2/31',
+                '192.168.0.4/30',
+                '192.168.0.8/29',
+                '192.168.0.16/28',
+                '192.168.0.32/27',
+                '192.168.0.64/26',
+                '192.168.0.128/26',
+                '192.168.0.192/27',
+                '192.168.0.224/28',
+                '192.168.0.240/29',
+                '192.168.0.248/30',
+                '192.168.0.252/31',
+            ],
+        )
+        # Short and full forms are equivalent.
+        self.assertListEqual(expand('192.168.0.2-192.168.0.253'), expand('192.168.0.2-253'))
+        # A range that is exactly one network.
+        self.assertListEqual(expand('10.0.0.0-255'), ['10.0.0.0/24'])
+        # A single address.
+        self.assertListEqual(expand('10.0.0.7-7'), ['10.0.0.7/32'])
+        # Crossing an octet boundary.
+        self.assertListEqual(
+            expand('192.168.1.254-192.168.2.1'), ['192.168.1.254/31', '192.168.2.0/31']
+        )
+        # Whitespace around the dash.
+        self.assertListEqual(expand('10.0.0.0 - 10.0.0.3'), ['10.0.0.0/30'])
+        self.assertListEqual(
+            expand('2001:db8::1-2001:db8::4'),
+            ['2001:db8::1/128', '2001:db8::2/127', '2001:db8::4/128'],
+        )
+
+    def testIPRangeTypesAndComment(self):
+        nets = nacaddr.IPRange('10.0.0.2-5', 'a comment', 'TOKEN')
+        self.assertLen(nets, 2)
+        for net in nets:
+            self.assertIsInstance(net, nacaddr.IPv4)
+            self.assertEqual(net.text, 'a comment')
+            self.assertEqual(net.token, 'TOKEN')
+        self.assertIsInstance(nacaddr.IPRange('::1-::2')[0], nacaddr.IPv6)
+
+    def testIPRangeInvalid(self):
+        for bad in (
+            '10.0.0.1',
+            '10.0.0.9-2',
+            '10.0.0.9-10.0.0.2',
+            '10.0.0.1-256',
+            '10.0.0.1-0005',
+            '10.0.0.1-',
+            '-10.0.0.1',
+            '10.0.0.1-2-3',
+            '10.0.0.1-foo',
+            '10.0.0.0/24-10.0.1.0',
+            '10.0.0.1-2001:db8::1',
+            '2001:db8::1-5',
+            '2001:db8::5-2001:db8::1',
+        ):
+            with self.assertRaises(ValueError, msg=bad):
+                nacaddr.IPRange(bad)
+
     def testCollapsing(self):
         ip1 = nacaddr.IPv4('1.1.0.0/24', 'foo')
         ip2 = nacaddr.IPv4('1.1.1.0/24', 'foo')
