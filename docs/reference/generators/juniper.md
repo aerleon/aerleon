@@ -60,6 +60,7 @@ The following tokens are specific to Juniper.
 | `fragment-offset` | Match fragment offset. | `fragment-offset: 1-8191` | |
 | `hop-limit` | Match hop limit. | `hop-limit: 255` | IPv6 filters only. |
 | `icmp-code` | ICMP code to match. | `icmp-code: 0` | |
+| `ip-options` | Match IPv4 options. | `ip-options: any` | IPv4 (`inet`) filters only; use `restrict-address-family: inet` in `mixed` filters. Values are option numbers 0-255 or `any`, `loose-source-route`, `route-record`, `router-alert`, `security`, `stream-id`, `strict-source-route`, `timestamp`. |
 | `packet-length` | Match packet length. | `packet-length: 64-1500` | |
 | `port` | Service tokens matched as source **or** destination port. | `port: DNS` | |
 | `precedence` | Match IP precedence. | `precedence: 5 6` | Values must be 0-7. |

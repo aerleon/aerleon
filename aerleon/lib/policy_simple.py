@@ -191,6 +191,10 @@ class Expiration(Field):
     """An expiration field."""
 
 
+class IpOptions(Field):
+    """An ip-options field."""
+
+
 class FragmentOffset(Field):
     """A fragment-offset field."""
 
@@ -359,6 +363,7 @@ field_map = {
     'forwarding-class-except': ForwardingClassExcept,
     'icmp-code': IcmpCode,
     'icmp-type': IcmpType,
+    'ip-options': IpOptions,
     'logging': Logging,
     'loss-priority': LossPriority,
     'option': Option,

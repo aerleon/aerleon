@@ -483,6 +483,46 @@ term default-term {
 """
 
 
+IP_OPTIONS_POLICY_TEST: Final[str] = """
+header {
+  target:: juniper test-filter inet
+}
+term drop-ip-options {
+  ip-options:: any
+  action:: deny
+}
+term allow-https {
+  protocol:: tcp
+  destination-port:: HTTPS
+  action:: accept
+}
+term default-term {
+  action:: deny
+}
+"""
+
+
+class IpOptionsTest(absltest.TestCase):
+    """A term matching ip-options is a possible match, never an exact one."""
+
+    def setUp(self):
+        super().setUp()
+        self.defs = naming.Naming(None)
+        self.defs.ParseServiceList(['HTTPS = 443/tcp'])
+        self.pol = policy.ParsePolicy(IP_OPTIONS_POLICY_TEST, self.defs)
+
+    def test_ip_options_term_is_possible_match(self):
+        check = aclcheck.AclCheck(
+            self.pol, src='192.0.2.1', dst='198.51.100.1', proto='tcp', dport=443
+        )
+        self.assertEqual(
+            [(m.term, m.possibles) for m in check.Matches()],
+            [('drop-ip-options', ['ip-options']), ('allow-https', [])],
+        )
+        self.assertEqual([m.term for m in check.ExactMatches()], ['allow-https'])
+        self.assertEqual(check.ActionMatch('accept')[0].term, 'allow-https')
+
+
 class PacketConditionsTest(absltest.TestCase):
     """icmp_type, icmp_code and tcp_flags evaluate the conditions they describe when given."""
 
