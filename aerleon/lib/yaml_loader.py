@@ -1,4 +1,9 @@
+import yaml
 from yaml.loader import SafeLoader
+
+# libyaml's parser where PyYAML was built with it, about ten times faster;
+# construction, and so the result, is the same Python SafeConstructor.
+_BaseLoader = getattr(yaml, 'CSafeLoader', SafeLoader)
 
 
 def SpanSafeYamlLoader(*, filename):
@@ -13,7 +18,7 @@ def SpanSafeYamlLoader(*, filename):
     valid keys in any user data.
     """
 
-    class PluginYamlLoader(SafeLoader):
+    class PluginYamlLoader(_BaseLoader):
         def construct_mapping(self, node, deep=False):
             mapping = super().construct_mapping(node, deep=deep)
             # Add 1 so line numbering starts at 1
