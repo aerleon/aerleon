@@ -226,6 +226,9 @@ class Naming:
         self.fqdn = {}
         self.unseen_services = {}
         self.unseen_networks = {}
+        # Lookup indexes built on first use (_ParentIndex, _PortIndex), and
+        # dropped whenever a definition is parsed.
+        self._lookup_cache = {}
         self.port_re = re.compile(r'(^\d+-\d+|^\d+)\/\w+$|^[\w\d-]+$', re.IGNORECASE | re.DOTALL)
         self.token_re = re.compile(r'(^[-_A-Z0-9]+$)', re.IGNORECASE)
 
@@ -352,23 +355,48 @@ class Naming:
         Returns:
           Returns a list of definitions containing the token in desired group.
         """
-        base_parents = []
-        recursive_parents = []
-        # collect list of tokens containing query
-        for token in query_group:
-            if query in [item.split('#')[0].strip() for item in query_group[token].items]:
-                base_parents.append(token)
+        members, raw_items = self._ParentIndex(query_group)
+        # tokens containing query, in definition order
+        base_parents = members.get(query, [])
         if not base_parents:
             return []
+        recursive_parents = []
         # iterate through tokens containing query, doing recursion if necessary
         for bp in base_parents:
-            for token in query_group:
-                if bp in query_group[token].items and bp not in recursive_parents:
-                    recursive_parents.append(bp)
-                    recursive_parents.extend(self._GetParents(bp, query_group))
+            if bp in raw_items and bp not in recursive_parents:
+                recursive_parents.append(bp)
+                recursive_parents.extend(self._GetParents(bp, query_group))
             if bp not in recursive_parents:
                 recursive_parents.append(bp)
         return recursive_parents
+
+    def _ParentIndex(self, query_group: dict[str, _ItemUnit]):
+        """For _GetParents: each item value (comment stripped) to the tokens
+        listing it, in definition order, and the set of raw item strings.
+
+        Built once per group instead of scanning every definition per query,
+        which made resolving all tokens quadratic in the number of definitions.
+        """
+        if query_group is self.networks:
+            key = DEF_TYPE_NETWORKS
+        elif query_group is self.services:
+            key = DEF_TYPE_SERVICES
+        else:
+            key = None
+        index = self._lookup_cache.get(key) if key else None
+        if index is None:
+            members = {}
+            raw_items = set()
+            for token, unit in query_group.items():
+                for item in unit.items:
+                    raw_items.add(item)
+                    tokens = members.setdefault(item.split('#')[0].strip(), [])
+                    if not tokens or tokens[-1] != token:
+                        tokens.append(token)
+            index = (members, raw_items)
+            if key:
+                self._lookup_cache[key] = index
+        return index
 
     def GetNetChildren(self, query: str) -> list[str]:
         """Given a query token, return list of network definitions tokens within provided token.
@@ -725,6 +753,7 @@ class Naming:
           ParseError: If errors occur
           NamingSyntaxError: Syntax error parsing config.
         """
+        self._lookup_cache.clear()
 
         if definition_type not in ['services', 'networks']:
             raise UnexpectedDefinitionTypeError(
@@ -848,6 +877,7 @@ class Naming:
             self._ParseYamlServices(file_data, file_name)
 
     def _ParseYamlNetworks(self, file_data: dict[str, Any], file_name: str) -> None:
+        self._lookup_cache.clear()
         if 'networks' in file_data and not isinstance(file_data['networks'], dict):
             logging.warning(
                 UserMessage(
@@ -938,6 +968,7 @@ class Naming:
                         self.unseen_networks[network_ref] = True
 
     def _ParseYamlServices(self, file_data: dict[str, Any], file_name: str) -> None:
+        self._lookup_cache.clear()
         if 'services' in file_data and not isinstance(file_data['services'], dict):
             logging.warning(
                 UserMessage(
