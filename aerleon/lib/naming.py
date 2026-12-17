@@ -226,6 +226,9 @@ class Naming:
         self.fqdn = {}
         self.unseen_services = {}
         self.unseen_networks = {}
+        # Lookup indexes built on first use (_ParentIndex, _PortIndex), and
+        # dropped whenever a definition is parsed.
+        self._lookup_cache = {}
         self.port_re = re.compile(r'(^\d+-\d+|^\d+)\/\w+$|^[\w\d-]+$', re.IGNORECASE | re.DOTALL)
         self.token_re = re.compile(r'(^[-_A-Z0-9]+$)', re.IGNORECASE)
 
@@ -352,23 +355,48 @@ class Naming:
         Returns:
           Returns a list of definitions containing the token in desired group.
         """
-        base_parents = []
-        recursive_parents = []
-        # collect list of tokens containing query
-        for token in query_group:
-            if query in [item.split('#')[0].strip() for item in query_group[token].items]:
-                base_parents.append(token)
+        members, raw_items = self._ParentIndex(query_group)
+        # tokens containing query, in definition order
+        base_parents = members.get(query, [])
         if not base_parents:
             return []
+        recursive_parents = []
         # iterate through tokens containing query, doing recursion if necessary
         for bp in base_parents:
-            for token in query_group:
-                if bp in query_group[token].items and bp not in recursive_parents:
-                    recursive_parents.append(bp)
-                    recursive_parents.extend(self._GetParents(bp, query_group))
+            if bp in raw_items and bp not in recursive_parents:
+                recursive_parents.append(bp)
+                recursive_parents.extend(self._GetParents(bp, query_group))
             if bp not in recursive_parents:
                 recursive_parents.append(bp)
         return recursive_parents
+
+    def _ParentIndex(self, query_group: dict[str, _ItemUnit]):
+        """For _GetParents: each item value (comment stripped) to the tokens
+        listing it, in definition order, and the set of raw item strings.
+
+        Built once per group instead of scanning every definition per query,
+        which made resolving all tokens quadratic in the number of definitions.
+        """
+        if query_group is self.networks:
+            key = DEF_TYPE_NETWORKS
+        elif query_group is self.services:
+            key = DEF_TYPE_SERVICES
+        else:
+            key = None
+        index = self._lookup_cache.get(key) if key else None
+        if index is None:
+            members = {}
+            raw_items = set()
+            for token, unit in query_group.items():
+                for item in unit.items:
+                    raw_items.add(item)
+                    tokens = members.setdefault(item.split('#')[0].strip(), [])
+                    if not tokens or tokens[-1] != token:
+                        tokens.append(token)
+            index = (members, raw_items)
+            if key:
+                self._lookup_cache[key] = index
+        return index
 
     def GetNetChildren(self, query: str) -> list[str]:
         """Given a query token, return list of network definitions tokens within provided token.
@@ -479,6 +507,58 @@ class Naming:
           UndefinedPortError: If the port/protocol pair isn't used in any
           service tokens.
         """
+        # The query parsed as the scan parses it, so the index answers exactly
+        # the queries whose port the scan would compare as an integer.
+        given_ppp = portlib.PPP(f"{query}/{proto}")
+        index = self._PortIndex()
+        try:
+            port = int(given_ppp.port)
+        except (TypeError, ValueError):
+            index = None
+        if index is not None:
+            protocol = given_ppp.protocol
+            singles, ranges = index
+            matches = set(singles.get((port, protocol), ()))
+            matches.update(
+                token
+                for start, end, rproto, token in ranges
+                if rproto == protocol and start <= port <= end
+            )
+            if not matches:
+                raise UndefinedPortError(f'{query}/{proto} is not found in any service tokens')
+            return sorted(matches)
+        return self._GetPortParentsScan(query, proto)
+
+    def _PortIndex(self):
+        """For GetPortParents: (single ports {(port, proto): {tokens}},
+        ranges [(start, end, proto, token)]) over every service token,
+        nested services expanded. Built once instead of parsing every
+        service entry on each query. None when an entry does not parse as a
+        port or a range, so that query takes the scan and its errors.
+        """
+        key = 'ports'
+        if key in self._lookup_cache:
+            return self._lookup_cache[key]
+        singles = {}
+        ranges = []
+        index = (singles, ranges)
+        try:
+            for token in self.services:
+                for entry in self.GetService(token):
+                    ppp = portlib.PPP(entry)
+                    if ppp.is_single_port:
+                        singles.setdefault((int(ppp.port), ppp.protocol), set()).add(token)
+                    elif ppp.is_range:
+                        ranges.append((int(ppp.start), int(ppp.end), ppp.protocol, token))
+        except UndefinedServiceError:
+            raise
+        except Exception:
+            index = None
+        self._lookup_cache[key] = index
+        return index
+
+    def _GetPortParentsScan(self, query: str, proto: str) -> list[str]:
+        """GetPortParents by scanning every service entry."""
         # turn the given port and protocol into a PortProtocolPair object
         given_ppp = portlib.PPP(f"{query}/{proto}")
         base_parents = []
@@ -725,6 +805,7 @@ class Naming:
           ParseError: If errors occur
           NamingSyntaxError: Syntax error parsing config.
         """
+        self._lookup_cache.clear()
 
         if definition_type not in ['services', 'networks']:
             raise UnexpectedDefinitionTypeError(
@@ -848,6 +929,7 @@ class Naming:
             self._ParseYamlServices(file_data, file_name)
 
     def _ParseYamlNetworks(self, file_data: dict[str, Any], file_name: str) -> None:
+        self._lookup_cache.clear()
         if 'networks' in file_data and not isinstance(file_data['networks'], dict):
             logging.warning(
                 UserMessage(
@@ -938,6 +1020,7 @@ class Naming:
                         self.unseen_networks[network_ref] = True
 
     def _ParseYamlServices(self, file_data: dict[str, Any], file_name: str) -> None:
+        self._lookup_cache.clear()
         if 'services' in file_data and not isinstance(file_data['services'], dict):
             logging.warning(
                 UserMessage(
