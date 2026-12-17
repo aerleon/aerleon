@@ -140,6 +140,32 @@ class NamingUnitTest(absltest.TestCase):
         self.defs.ParseNetworkList(['LATER = NET1'])
         self.assertListEqual(sorted(self.defs.GetNetParents('NET1')), ['BING', 'LATER', 'NET2'])
 
+    def testPortParentsAfterMoreDefinitions(self):
+        """Services parsed after a port lookup are seen by the next one."""
+        before = self.defs.GetPortParents('90', 'tcp')
+        self.defs.ParseServiceList(['LATER = 85-95/tcp'])
+        self.assertListEqual(self.defs.GetPortParents('90', 'tcp'), sorted(before + ['LATER']))
+
+    def testParentsAfterMoreDefinitionObjects(self):
+        """The same, for definitions added as an object (the YAML path)."""
+        before = self.defs.GetPortParents('90', 'tcp')
+        self.assertNotIn('LATER_NET', self.defs.GetNetParents('NET1'))
+        self.defs.ParseDefinitionsObject(
+            {
+                'networks': {'LATER_NET': {'values': ['NET1']}},
+                'services': {'LATER_SVC': [{'port': '85-95', 'protocol': 'tcp'}]},
+            },
+            'later.yaml',
+        )
+        self.assertIn('LATER_NET', self.defs.GetNetParents('NET1'))
+        self.assertListEqual(self.defs.GetPortParents('90', 'tcp'), sorted(before + ['LATER_SVC']))
+
+    def testPortParentsQueryParsedAsService(self):
+        """The query is parsed like a service entry: a trailing comment is dropped."""
+        self.assertListEqual(
+            self.defs.GetPortParents('80', 'tcp # web'), self.defs.GetPortParents('80', 'tcp')
+        )
+
     def testGetIpParents(self):
         """Ensure GetIpParents returns proper results."""
         self.assertListEqual(self.defs.GetIpParents('10.11.12.13/32'), ['BING', 'NET1', 'NET2'])
