@@ -134,6 +134,12 @@ class NamingUnitTest(absltest.TestCase):
         self.assertListEqual(sorted(self.defs.GetNetParents('NET1')), ['BING', 'NET2'])
         self.assertListEqual(sorted(self.defs.GetNetParents('FOO_V6')), ['BAZ', 'BING'])
 
+    def testParentsAfterMoreDefinitions(self):
+        """Definitions parsed after a lookup are seen by the next lookup."""
+        self.assertListEqual(sorted(self.defs.GetNetParents('NET1')), ['BING', 'NET2'])
+        self.defs.ParseNetworkList(['LATER = NET1'])
+        self.assertListEqual(sorted(self.defs.GetNetParents('NET1')), ['BING', 'LATER', 'NET2'])
+
     def testGetIpParents(self):
         """Ensure GetIpParents returns proper results."""
         self.assertListEqual(self.defs.GetIpParents('10.11.12.13/32'), ['BING', 'NET1', 'NET2'])
