@@ -117,6 +117,9 @@ class Term(aclgenerator.Term):
 
     def __str__(self) -> str:
         """Render config output from this term object."""
+        if self.term.verbatim:
+            return '\n'.join(text for target, text in self.term.verbatim if target == 'srx')
+
         ret_str = IndentList(JuniperSRX.INDENT)
 
         # COMMENTS
@@ -484,6 +487,10 @@ class JuniperSRX(aclgenerator.ACLGenerator):
                 if term.name in term_dup_check:
                     raise SRXDuplicateTermError(f'You have a duplicate term: {term.name}')
                 term_dup_check.add(term.name)
+
+                if term.verbatim:
+                    new_terms.append(Term(term, self.from_zone, self.to_zone))
+                    continue
 
                 # SRX address books leverage network token names for IPs.
                 # When excluding addresses, we lose those distinct names so we need

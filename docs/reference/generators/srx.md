@@ -58,6 +58,34 @@ The following tokens are specific to JuniperSRX:
 
 For an example, see _[Global policy](#examples-global-policy)_.
 
+### Verbatim terms
+
+Use `verbatim.srx` for a complete Junos `policy` stanza. The generator copies
+the text unchanged in term order inside the header's zone pair (or inside
+`global` for `from-zone all to-zone all`). It does not generate address-book
+entries or applications for references inside the snippet. Do not combine
+verbatim with normal match or action tokens.
+
+```yaml
+filters:
+  - header:
+      targets: {srx: from-zone trust to-zone untrust}
+    terms:
+      - name: example-deny
+        verbatim:
+          srx: |2-
+                        policy example-deny {
+                            match {
+                                source-address any;
+                                destination-address any;
+                                application any;
+                            }
+                            then {
+                                deny;
+                            }
+                        }
+```
+
 ## Actions
 
 | Action | Rendered as | Notes |
