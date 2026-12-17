@@ -507,6 +507,58 @@ class Naming:
           UndefinedPortError: If the port/protocol pair isn't used in any
           service tokens.
         """
+        # The query parsed as the scan parses it, so the index answers exactly
+        # the queries whose port the scan would compare as an integer.
+        given_ppp = portlib.PPP(f"{query}/{proto}")
+        index = self._PortIndex()
+        try:
+            port = int(given_ppp.port)
+        except (TypeError, ValueError):
+            index = None
+        if index is not None:
+            protocol = given_ppp.protocol
+            singles, ranges = index
+            matches = set(singles.get((port, protocol), ()))
+            matches.update(
+                token
+                for start, end, rproto, token in ranges
+                if rproto == protocol and start <= port <= end
+            )
+            if not matches:
+                raise UndefinedPortError(f'{query}/{proto} is not found in any service tokens')
+            return sorted(matches)
+        return self._GetPortParentsScan(query, proto)
+
+    def _PortIndex(self):
+        """For GetPortParents: (single ports {(port, proto): {tokens}},
+        ranges [(start, end, proto, token)]) over every service token,
+        nested services expanded. Built once instead of parsing every
+        service entry on each query. None when an entry does not parse as a
+        port or a range, so that query takes the scan and its errors.
+        """
+        key = 'ports'
+        if key in self._lookup_cache:
+            return self._lookup_cache[key]
+        singles = {}
+        ranges = []
+        index = (singles, ranges)
+        try:
+            for token in self.services:
+                for entry in self.GetService(token):
+                    ppp = portlib.PPP(entry)
+                    if ppp.is_single_port:
+                        singles.setdefault((int(ppp.port), ppp.protocol), set()).add(token)
+                    elif ppp.is_range:
+                        ranges.append((int(ppp.start), int(ppp.end), ppp.protocol, token))
+        except UndefinedServiceError:
+            raise
+        except Exception:
+            index = None
+        self._lookup_cache[key] = index
+        return index
+
+    def _GetPortParentsScan(self, query: str, proto: str) -> list[str]:
+        """GetPortParents by scanning every service entry."""
         # turn the given port and protocol into a PortProtocolPair object
         given_ppp = portlib.PPP(f"{query}/{proto}")
         base_parents = []
