@@ -620,6 +620,61 @@ SUPPORTED_SUB_TOKENS = {
 EXP_INFO = 2
 
 
+class JuniperSRXVerbatimTest(absltest.TestCase):
+    def testLegacyVerbatimKeepsTermOrder(self):
+        pol = policy.ParsePolicy(
+            GOOD_HEADER
+            + """
+term before { action:: deny }
+term raw {
+  verbatim:: srx "            /* SRX-only stanza */"
+  verbatim:: juniper "not for SRX"
+  verbatim:: srx "            policy injected { then { deny; } }"
+}
+term after { action:: deny }
+""",
+            naming.Naming(),
+        )
+        output = str(junipersrx.JuniperSRX(pol, EXP_INFO))
+        self.assertEqual(output.count('policy injected {'), 1)
+        self.assertNotIn('not for SRX', output)
+        self.assertNotIn('policy raw {', output)
+        self.assertLess(output.index('policy before {'), output.index('policy injected {'))
+        self.assertLess(output.index('policy injected {'), output.index('policy after {'))
+        self.assertIn('            /* SRX-only stanza */\n            policy injected', output)
+
+    def testYamlVerbatimInGlobalPolicy(self):
+        stanza = (
+            '            policy custom-deny {\n'
+            '                match { source-address any; destination-address any; application any; }\n'
+            '                then { deny; }\n'
+            '            }'
+        )
+        pol = yaml_frontend.ParsePolicy(
+            """
+filters:
+  - header:
+      targets: {srx: from-zone all to-zone all noverbose}
+    terms:
+      - name: raw
+        verbatim:
+          srx: |2-
+                        policy custom-deny {
+                            match { source-address any; destination-address any; application any; }
+                            then { deny; }
+                        }
+      - name: other-target
+        verbatim: {juniper: not for SRX}
+""",
+            filename='verbatim.yaml',
+            definitions=naming.Naming(),
+        )
+        output = str(junipersrx.JuniperSRX(pol, EXP_INFO))
+        self.assertIn(f'        global {{\n{stanza}\n        }}', output)
+        self.assertNotIn('policy other-target {', output)
+        self.assertNotIn('not for SRX', output)
+
+
 class JuniperSRXTest(absltest.TestCase):
     def setUp(self):
         super().setUp()
