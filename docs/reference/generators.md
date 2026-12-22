@@ -63,7 +63,9 @@ Address families are listed as they are written in the header. The default is in
 | [JuniperSRX](generators/srx.md) | `srx` | SRX security policies | `inet`, `inet6`, **`mixed`** | `.srx` | |
 | [K8s](generators/k8s.md) | `k8s` | Kubernetes `NetworkPolicy` (YAML) | Both | `.yml` | |
 | [Nftables](generators/nftables.md) | `nftables` | `nft` rulesets | `inet`, `inet6`, `mixed` (required) | `.nft` | |
+| [Nokia EDA](generators/nokiaeda.md) | `nokiaeda` | EDA `Filter` and `ControlPlaneFilter` resources (YAML) | **`inet`**, `inet6`, `mixed` | `.eda.yaml` | |
 | [Nokia SR Linux](generators/nokiasrl.md) | `nokiasrl` | SR Linux ACL filters (JSON) | **`inet`**, `inet6`, `mixed` | `.srl_acl` | OpenConfig |
+| [Nokia SR OS](generators/nokiasros.md) | `nokiasros` | SR OS IP and CPM filters (JSON) | **`inet`**, `inet6`, `mixed` (CPM: **`inet`**, `inet6`) | `.sros_acl` | |
 | [NSXv](generators/nsxv.md) | `nsxv` | NSX-V distributed firewall section (XML) | `inet`, `inet6`, `mixed` (required) | `.nsx` | |
 | [NSXt](generators/nsxt.md) | `nsxt` | NSX-T security policy (JSON) | `inet`, `inet6`, `mixed` (required, but ignored) | `.nsxt` | |
 | [NVUE API](generators/nvueapi.md) | `nvueapi` | Cumulus Linux NVUE ACLs (JSON) | `ipv4`, `ipv6` (required) | `.nvueapi.json` | |
@@ -76,7 +78,7 @@ Address families are listed as they are written in the header. The default is in
 | [Speedway](generators/speedway.md) | `speedway` | `iptables-restore` rules | **`inet`**, `inet6` | `.ipt` | Iptables |
 | [SRXlo](generators/srxlo.md) | `srxlo` | Junos filters for SRX loopbacks | as Juniper | `.jsl` | Juniper |
 | [Windows Advanced Firewall](generators/windows_advfirewall.md) | `windows_advfirewall` | `netsh advfirewall` commands | **`inet`**, `inet6` | `.bat` | |
-| [WindowsIPSec](generators/windows_ipsec.md) | `windows_ipsec` | `netsh ipsec` commands. **Not available:** the generator isn't registered. | **`inet`** | `.bat` | |
+| [WindowsIPSec](generators/windows_ipsec.md) | `windows_ipsec` | `netsh ipsec` commands | **`inet`** | `.bat` | |
 
 ## Sample policy
 
@@ -112,7 +114,7 @@ services:
       protocol: tcp
 ```
 
-Each output file is named after the policy file, with the generator's extension (see the File suffix column above). The outputs are the files `aclgen` writes, unchanged. The exception is _[WindowsIPSec](generators/windows_ipsec.md)_, which isn't registered. Its page says how its output was produced.
+Each output file is named after the policy file, with the generator's extension (see the File suffix column above). The outputs are the files `aclgen` writes, unchanged.
 
 ## Reference
 
