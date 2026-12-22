@@ -52,6 +52,10 @@ class NamingUnitTest(absltest.TestCase):
         networkdata.append('      BAR_V6')
         networkdata.append('BING = NET1 # foo')
         networkdata.append('       FOO_V6')
+        networkdata.append('RANGE1 = 192.168.0.2-253 # lab range')
+        networkdata.append('RANGE2 = 192.168.1.250-192.168.2.1')
+        networkdata.append('         172.16.0.0/24')
+        networkdata.append('RANGE_V6 = 2001:db8::1-2001:db8::4')
 
         self.defs.ParseServiceList(servicedata)
         self.defs.ParseNetworkList(networkdata)
@@ -180,6 +184,72 @@ class NamingUnitTest(absltest.TestCase):
     def testGetNetChildrenNoChild(self):
         self.assertEqual([], self.defs.GetNetChildren('NET1'))
 
+    def testAddressRange(self):
+        """A range expands to the minimal list of covering prefixes."""
+        nets = self.defs.GetNet('RANGE1')
+        self.assertListEqual(
+            [str(x) for x in nets],
+            [
+                '192.168.0.2/31',
+                '192.168.0.4/30',
+                '192.168.0.8/29',
+                '192.168.0.16/28',
+                '192.168.0.32/27',
+                '192.168.0.64/26',
+                '192.168.0.128/26',
+                '192.168.0.192/27',
+                '192.168.0.224/28',
+                '192.168.0.240/29',
+                '192.168.0.248/30',
+                '192.168.0.252/31',
+            ],
+        )
+        for net in nets:
+            self.assertEqual(net.text, 'lab range')
+            self.assertEqual(net.token, 'RANGE1')
+            self.assertEqual(net.parent_token, 'RANGE1')
+
+    def testAddressRangeMixedWithPrefix(self):
+        self.assertListEqual(
+            [str(x) for x in self.defs.GetNet('RANGE2')],
+            [
+                '192.168.1.250/31',
+                '192.168.1.252/30',
+                '192.168.2.0/31',
+                '172.16.0.0/24',
+            ],
+        )
+
+    def testAddressRangeV6(self):
+        self.assertListEqual(
+            [str(x) for x in self.defs.GetNet('RANGE_V6')],
+            ['2001:db8::1/128', '2001:db8::2/127', '2001:db8::4/128'],
+        )
+
+    def testAddressRangeIpParents(self):
+        self.assertListEqual(self.defs.GetIpParents('192.168.0.100'), ['RANGE1'])
+        self.assertNotIn('RANGE1', self.defs.GetIpParents('192.168.0.1'))
+        self.assertNotIn('RANGE1', self.defs.GetIpParents('192.168.0.254'))
+
+    def testAddressRangeIsNotAChild(self):
+        self.assertEqual([], self.defs.GetNetChildren('RANGE1'))
+        self.assertEqual([], self.defs.GetNetChildren('RANGE2'))
+
+    def testInvalidAddressRange(self):
+        for bad in (
+            '10.0.0.9-2',
+            '10.0.0.9-10.0.0.2',
+            '10.0.0.1-256',
+            '10.0.0.1-2001:db8::1',
+            '10.0.0.1-foo',
+            '10.0.0.1-2-3',
+            '2001:db8::1-5',
+        ):
+            defs = naming.Naming(None)
+            defs.ParseNetworkList([f'BAD = {bad}'])
+            with self.assertRaises(naming.InvalidRangeError, msg=bad):
+                defs.GetNet('BAD')
+
 
 class DefinitionYAMLUnitTest(NamingUnitTest):
     """Runs the NamingUnitTest suite against YAML input.
@@ -256,6 +326,17 @@ networks:
       - name: NET1
         comment: "foo"
       - FOO_V6
+  RANGE1:
+    values:
+      - address: 192.168.0.2-253
+        comment: "lab range"
+  RANGE2:
+    values:
+      - address: 192.168.1.250-192.168.2.1
+      - address: 172.16.0.0/24
+  RANGE_V6:
+    values:
+      - address: 2001:db8::1-2001:db8::4
   PARENT_FQDN:
     values:
       - fqdn: parent.fqdn
@@ -331,6 +412,14 @@ class DefinitionObjectUnitTest(NamingUnitTest):
                 'FOO_V6': {'values': [{'address': '::FFFF:FFFF:FFFF:FFFF'}]},
                 'NET1': {'values': [{'comment': 'network1', 'address': '10.1.0.0/8'}]},
                 'NET2': {'values': [{'comment': 'network2.0', 'address': '10.2.0.0/16'}, 'NET1']},
+                'RANGE1': {'values': [{'comment': 'lab range', 'address': '192.168.0.2-253'}]},
+                'RANGE2': {
+                    'values': [
+                        {'address': '192.168.1.250-192.168.2.1'},
+                        {'address': '172.16.0.0/24'},
+                    ]
+                },
+                'RANGE_V6': {'values': [{'address': '2001:db8::1-2001:db8::4'}]},
             },
             'services': {
                 'SVC1': [

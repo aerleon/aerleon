@@ -45,6 +45,7 @@ DNS = 53/tcp
 
 """
 
+import ipaddress
 import re
 from pathlib import Path
 from typing import Any
@@ -109,6 +110,10 @@ class DefinitionFileTypeError(Error):
 
 class EmptyDefinitionError(Error):
     """A token returned no results."""
+
+
+class InvalidRangeError(Error):
+    """A network definition contains a malformed IP address range."""
 
 
 # Consider making this span-oriented
@@ -292,9 +297,10 @@ class Naming:
                     if not item[:1].isdigit():
                         continue
                     try:
-                        supernet = nacaddr.IP(item, strict=False)
-                        if supernet.supernet_of(query):
-                            base_parents.append(token)
+                        for supernet in self._ParseAddress(item):
+                            if supernet.supernet_of(query):
+                                base_parents.append(token)
+                                break
                     except ValueError:
                         # item was not an IP
                         pass
@@ -416,10 +422,39 @@ class Naming:
         """
         try:
             item = item.strip()
-            nacaddr.IP(item, strict=False)
+            self._ParseAddress(item)
             return True
         except ValueError:
             return False
+
+    def _ParseAddress(self, item: str) -> list[IPv4 | IPv6]:
+        """Convert a network definition value into nacaddr objects.
+
+        Args:
+          item: an IP address, a CIDR prefix or an address range such as
+            '10.0.0.2-253' or '10.0.0.2-10.0.1.20'.
+
+        Returns:
+          A list of nacaddr.IPv4 or nacaddr.IPv6 objects. Addresses and prefixes
+          give a single object, ranges give the minimal list of prefixes
+          covering the range.
+
+        Raises:
+          InvalidRangeError: item looks like an address range but is malformed.
+          ValueError: item is not an IP address, prefix or range.
+        """
+        if '-' in item:
+            try:
+                ipaddress.ip_address(item.split('-', 1)[0].strip())
+            except ValueError:
+                # Not a range, let nacaddr.IP reject it below.
+                pass
+            else:
+                try:
+                    return nacaddr.IPRange(item)
+                except ValueError as e:
+                    raise InvalidRangeError(str(e)) from e
+        return [nacaddr.IP(item, strict=False)]
 
     def GetServiceNames(self) -> list[str]:
         """Returns the list of all known service names."""
@@ -633,12 +668,13 @@ class Naming:
                 returnlist.extend(self.GetNet(net))
             else:
                 try:
-                    addr = nacaddr.IP(net, strict=False)
+                    addrs = self._ParseAddress(net)
+                except ValueError:
+                    continue
+                for addr in addrs:
                     addr.text = comment.lstrip()
                     addr.token = token
                     returnlist.append(addr)
-                except ValueError:
-                    pass
         for i in returnlist:
             i.parent_token = token
         return returnlist

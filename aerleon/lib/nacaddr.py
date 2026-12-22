@@ -76,6 +76,56 @@ def IP(
         raise ValueError(f'Provided IP "{ip}" is not a valid v4 or v6 address')
 
 
+def IPRange(ip_range: str, comment: str = '', token: str = '') -> list[IPv4 | IPv6]:
+    """Expand an inclusive address range into the minimal list of networks.
+
+    Two forms are accepted:
+      * 'START-END' where both are full addresses of the same family, e.g.
+        '10.0.0.2-10.0.1.20' or '2001:db8::1-2001:db8::ff'.
+      * IPv4 only: 'START-N' where N replaces the last octet of START, e.g.
+        '10.0.0.2-253'.
+
+    Args:
+      ip_range: the range string.
+      comment: optional comment field, applied to every returned network
+      token: optional token name where this range was extracted from
+
+    Returns:
+      A list of IPv4 or IPv6 objects that together cover exactly the range.
+
+    Raises:
+      ValueError: if the string is not a valid address range.
+    """
+    parts = [part.strip() for part in ip_range.split('-')]
+    if len(parts) != 2 or not all(parts):
+        raise ValueError(f'"{ip_range}" is not a valid address range')
+    first, last = parts
+
+    try:
+        start = ipaddress.ip_address(first)
+    except ValueError as e:
+        raise ValueError(f'"{ip_range}" is not a valid address range: {e}') from e
+
+    if start.version == 4 and last.isascii() and last.isdigit():
+        if len(last) > 3 or int(last) > 255:
+            raise ValueError(
+                f'"{ip_range}" is not a valid address range: last octet "{last}" out of range'
+            )
+        end = ipaddress.IPv4Address((int(start) & 0xFFFFFF00) | int(last))
+    else:
+        try:
+            end = ipaddress.ip_address(last)
+        except ValueError as e:
+            raise ValueError(f'"{ip_range}" is not a valid address range: {e}') from e
+
+    if start.version != end.version:
+        raise ValueError(f'"{ip_range}" mixes IPv4 and IPv6 addresses')
+    if end < start:
+        raise ValueError(f'"{ip_range}" ends before it starts')
+
+    return [IP(net, comment, token) for net in ipaddress.summarize_address_range(start, end)]
+
+
 class IPv4(ipaddress.IPv4Network):
     """This subclass allows us to keep text comments related to each object."""
 

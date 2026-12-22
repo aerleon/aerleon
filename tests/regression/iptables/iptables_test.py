@@ -447,6 +447,14 @@ term proto-accept-and-reject {
 }
 """
 
+ADDRESS_RANGE_TERM = """
+term address-range {
+  source-address:: TEST_LAB
+  protocol:: tcp
+  action:: accept
+}
+"""
+
 SOURCE_INTERFACE_TERM = """
 term src-interface {
   protocol:: tcp
@@ -1218,6 +1226,30 @@ class AclCheckTest(absltest.TestCase):
         self.assertIn('-i eth0', result, 'source interface specification not in output.')
         print(result)
 
+    def testAddressRange(self):
+        """A range in a network definition renders as its covering prefixes."""
+        self.naming._ParseLine('TEST_LAB = 192.168.0.2-253', 'networks')
+        pol = policy.ParsePolicy(GOOD_HEADER_1 + ADDRESS_RANGE_TERM, self.naming)
+        result = str(iptables.Iptables(pol, EXP_INFO))
+        prefixes = [
+            '192.168.0.2/31',
+            '192.168.0.4/30',
+            '192.168.0.8/29',
+            '192.168.0.16/28',
+            '192.168.0.32/27',
+            '192.168.0.64/26',
+            '192.168.0.128/26',
+            '192.168.0.192/27',
+            '192.168.0.224/28',
+            '192.168.0.240/29',
+            '192.168.0.248/30',
+            '192.168.0.252/31',
+        ]
+        for prefix in prefixes:
+            self.assertIn(f'-s {prefix} ', result)
+        self.assertEqual(result.count(' -s '), len(prefixes))
+        self.assertNotIn('192.168.0.2-253', result)
+
     @capture.stdout
     def testDestinationInterface(self):
         pol = policy.ParsePolicy(GOOD_HEADER_1 + DESTINATION_INTERFACE_TERM, self.naming)
@@ -1836,6 +1868,13 @@ YAML_BAD_PROTOCOL_MATCHES = """
     action: accept
 """
 
+YAML_ADDRESS_RANGE_TERM = """
+  - name: address-range
+    source-address: TEST_LAB
+    protocol: tcp
+    action: accept
+"""
+
 YAML_SOURCE_INTERFACE_TERM = """
   - name: src-interface
     protocol: tcp
@@ -1951,6 +1990,7 @@ class IPTablesYAMLTest(AclCheckTest):
             REJECT_TERM2=YAML_REJECT_TERM2,
             NEXT_TERM1=YAML_NEXT_TERM1,
             BAD_PROTOCOL_MATCHES=YAML_BAD_PROTOCOL_MATCHES,
+            ADDRESS_RANGE_TERM=YAML_ADDRESS_RANGE_TERM,
             SOURCE_INTERFACE_TERM=YAML_SOURCE_INTERFACE_TERM,
             DESTINATION_INTERFACE_TERM=YAML_DESTINATION_INTERFACE_TERM,
             GOOD_WARNING_TERM=YAML_GOOD_WARNING_TERM,

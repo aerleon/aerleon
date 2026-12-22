@@ -67,6 +67,33 @@ services:
 ^D
 ```
 
+**Address ranges**
+
+Besides single addresses and CIDR prefixes, an `address` may be an inclusive
+range. This is useful for spans that do not align to a prefix boundary:
+
+```yaml
+networks:
+  TEST_LAB:
+    values:
+      - address: 192.168.0.2-253
+        comment: "short form, IPv4 only: the end replaces the last octet"
+      - address: 192.168.1.250-192.168.2.10
+        comment: "full form"
+      - address: 2001:db8::10-2001:db8::1f
+        comment: "full form, IPv6"
+```
+
+A range is expanded to the smallest list of CIDR prefixes covering exactly
+that range, so it works with every generator. Each resulting prefix carries
+the comment of the range. Note that a range can expand to many prefixes
+(`192.168.0.2-253` becomes 12), which on platforms that emit one rule per
+address, such as iptables, means one rule per prefix.
+
+A malformed range, for example one whose end is lower than its start, raises
+`naming.InvalidRangeError` when the network is resolved. Ranges are also
+accepted in legacy `.net` files.
+
 **Create a Naming object**
 
 ```python

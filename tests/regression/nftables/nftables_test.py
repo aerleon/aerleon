@@ -506,6 +506,24 @@ class NftablesTest(parameterized.TestCase):
         self.assertIn('oifname "eth1" ip protocol udp', nft)
         print(nft)
 
+    def testAddressRange(self):
+        """A range in a network definition renders as its covering prefixes."""
+        self.naming.ParseServiceList(['HTTP = 80/tcp'])
+        self.naming.ParseNetworkList(['INTERNAL = 192.168.0.2-253'])
+        nft = str(
+            nftables.Nftables(
+                policy.ParsePolicy(GOOD_HEADER_FORWARD + BOTH_INTERFACES_TERM, self.naming),
+                EXP_INFO,
+            )
+        )
+        self.assertIn(
+            'ip saddr { 192.168.0.2/31, 192.168.0.4/30, 192.168.0.8/29, 192.168.0.16/28, '
+            '192.168.0.32/27, 192.168.0.64/26, 192.168.0.128/26, 192.168.0.192/27, '
+            '192.168.0.224/28, 192.168.0.240/29, 192.168.0.248/30, 192.168.0.252/31 } '
+            'tcp dport 80',
+            nft,
+        )
+
     @capture.stdout
     def testStatefulFirewall(self):
         nftables.Nftables(policy.ParsePolicy(GOOD_HEADER_1 + GOOD_TERM_1, self.naming), EXP_INFO)
