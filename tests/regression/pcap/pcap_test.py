@@ -284,6 +284,21 @@ term accept-prod-v6 {
 }
 """
 
+ACCEPT_TO_PROD_V6_TERM = """
+term accept-to-prod-v6 {
+  destination-address:: PROD_V6
+  action:: accept
+}
+"""
+
+DESTINATION_EXCLUDE_ALL_IPV6_TERM = """
+term accept-to-prod-except-ipv6 {
+  destination-address:: PROD_V6
+  destination-exclude:: ANY
+  action:: accept
+}
+"""
+
 ESTABLISHED_OPTION_TERM = """
 term accept-established {
   protocol:: tcp
@@ -699,6 +714,28 @@ class PcapFilter(absltest.TestCase):
         conditions = [pcap.Term(term, 'test-filter', 'inet').Condition() for term in terms]
         # can't match in this family, matches everything, matches some packets
         self.assertEqual(conditions, [None, '', '((proto \\tcp) and (dst port 25))'])
+
+    def testDestinationTermCondition(self):
+        pol = policy.ParsePolicy(
+            GOOD_HEADER_INET
+            + ACCEPT_TO_PROD_V6_TERM
+            + GOOD_HEADER_INET6
+            + DESTINATION_EXCLUDE_ALL_IPV6_TERM,
+            self.naming,
+        )
+        (_, inet_terms), (_, inet6_terms) = pol.filters
+        # no destination in this family; exclusion covers every destination
+        self.assertIsNone(pcap.Term(inet_terms[0], 'test-filter', 'inet').Condition())
+        self.assertIsNone(pcap.Term(inet6_terms[0], 'test-filter', 'inet6').Condition())
+
+    def testTermStr(self):
+        pol = policy.ParsePolicy(
+            GOOD_HEADER_INET + ACCEPT_PROD_V6_TERM + ACCEPT_SMTP_TERM, self.naming
+        )
+        _, terms = pol.filters[0]
+        rendered = [str(pcap.Term(term, 'test-filter', 'inet')) for term in terms]
+        # a term that can't match renders nothing
+        self.assertEqual(rendered, ['', '((proto \\tcp) and (dst port 25))\n'])
 
     def testDirectionDoesNotLeakIntoNextFilter(self):
         result = self._Render(GOOD_HEADER_IN + GOOD_TERM_PROTO_TCP + GOOD_HEADER + GOOD_TERM_ICMP)
