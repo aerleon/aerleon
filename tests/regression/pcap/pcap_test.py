@@ -325,6 +325,36 @@ term good-term-hbh {
 }
 """
 
+
+def _Term(name, *lines):
+    body = ''.join(f'  {line}\n' for line in lines)
+    return f'\nterm {name} {{\n{body}  action:: accept\n}}\n'
+
+
+GOOD_HEADER_INET_IN_OUT = """
+header {
+  target:: pcap test-filter inet in out
+}
+"""
+
+ICMPV6_ECHO_TERM = _Term('icmpv6-echo', 'protocol:: icmpv6', 'icmp-type:: echo-request')
+ICMPV6_UNREACHABLE_CODE_TERM = _Term(
+    'icmpv6-unreachable',
+    'protocol:: icmpv6',
+    'icmp-type:: destination-unreachable',
+    'icmp-code:: 4',
+)
+TCP_NONE_TERM = _Term('tcp-none', 'protocol:: tcp', 'option:: none')
+TCP_ALL_TERM = _Term('tcp-all', 'protocol:: tcp', 'option:: all')
+SYN_NO_PROTOCOL_TERM = _Term('syn-any', 'option:: syn')
+SYN_UDP_TERM = _Term('syn-udp', 'protocol:: udp', 'option:: syn')
+TCP_ESTABLISHED_UDP_TERM = _Term('tcp-est-udp', 'protocol:: udp', 'option:: tcp-established')
+ESTABLISHED_UDP_TERM = _Term('est-udp', 'protocol:: udp', 'option:: established')
+ESTABLISHED_TCP_UDP_TERM = _Term('est-tcp-udp', 'protocol:: tcp udp', 'option:: established')
+ESTABLISHED_ICMP_TERM = _Term('est-icmp', 'protocol:: icmp', 'option:: established')
+ESTABLISHED_NO_PROTOCOL_TERM = _Term('est-any', 'option:: established')
+SOURCE_V4_AND_ALL_V6_TERM = _Term('v4-and-all-v6', 'source-address:: PROD_NETWRK ANY')
+
 SUPPORTED_TOKENS = {
     'action',
     'comment',
@@ -591,7 +621,7 @@ class PcapFilter(absltest.TestCase):
         )
         result = str(acl)
         self.assertIn(
-            '(dst net localhost and ((proto \\tcp)))',
+            '(dst net localhost and ((dst net ::/0) and (proto \\tcp)))',
             result,
             'did not find actual terms for unicast-term',
         )
@@ -682,7 +712,7 @@ class PcapFilter(absltest.TestCase):
         # filter and does not shadow the accept term after it.
         self.assertEqual(
             self._Render(GOOD_HEADER_INET6 + DENY_PROD_TCP_TERM + ACCEPT_SMTP_TERM),
-            '((proto \\tcp) and (dst port 25))\n',
+            '(ip6 and ((proto \\tcp) and (dst port 25)))\n',
         )
 
     def testMatchEverythingTermMatchesAllPackets(self):
@@ -736,6 +766,100 @@ class PcapFilter(absltest.TestCase):
         rendered = [str(pcap.Term(term, 'test-filter', 'inet')) for term in terms]
         # a term that can't match renders nothing
         self.assertEqual(rendered, ['', '((proto \\tcp) and (dst port 25))\n'])
+
+    # A: ICMPv6 types and codes were dropped, so the term matched all ICMPv6.
+    def testIcmpv6Types(self):
+        result = self._Render(GOOD_HEADER_INET6 + ICMPV6_ECHO_TERM)
+        self.assertIn('(icmp6[icmp6type] == 128)', result)
+        self.assertNotIn('icmp[icmptype]', result)
+
+    def testIcmpv6Code(self):
+        self.assertIn(
+            'icmp6[icmp6type] == 1 and icmp6[icmp6code] == 4',
+            self._Render(GOOD_HEADER_INET6 + ICMPV6_UNREACHABLE_CODE_TERM),
+        )
+
+    # B: "none" was rendered with a zero mask, so it matched every TCP packet.
+    def testTcpFlagsNone(self):
+        self.assertIn(
+            'tcp[tcpflags] & (tcp-syn|tcp-ack|tcp-fin|tcp-rst|tcp-urg|tcp-push) == 0)',
+            self._Render(GOOD_HEADER_INET + TCP_NONE_TERM),
+        )
+
+    def testTcpFlagsAll(self):
+        flags = 'tcp-syn|tcp-ack|tcp-fin|tcp-rst|tcp-urg|tcp-push'
+        self.assertIn(
+            f'tcp[tcpflags] & ({flags}) == ({flags}))',
+            self._Render(GOOD_HEADER_INET + TCP_ALL_TERM),
+        )
+
+    # C: TCP options were dropped unless the protocol was tcp.
+    def testTcpFlagWithoutProtocol(self):
+        self.assertIn(
+            'tcp[tcpflags] & (tcp-syn) == (tcp-syn)',
+            self._Render(GOOD_HEADER_INET + SYN_NO_PROTOCOL_TERM),
+        )
+
+    def testTcpOptionsRejectedForOtherProtocols(self):
+        for term in (
+            SYN_UDP_TERM,
+            TCP_ESTABLISHED_UDP_TERM,
+            ESTABLISHED_ICMP_TERM,
+            ESTABLISHED_NO_PROTOCOL_TERM,
+        ):
+            with self.subTest(term=term), self.assertRaises(aclgenerator.UnsupportedFilterError):
+                self._Render(GOOD_HEADER_INET + term)
+
+    def testEstablishedUdpMatchesHighPorts(self):
+        self.assertIn(
+            '(dst portrange 1024-65535)', self._Render(GOOD_HEADER_INET + ESTABLISHED_UDP_TERM)
+        )
+
+    def testEstablishedTcpAndUdp(self):
+        self.assertIn(
+            '(((proto \\tcp) and (tcp[tcpflags] & (tcp-ack) == (tcp-ack)))'
+            ' or ((proto \\udp) and (dst portrange 1024-65535)))',
+            self._Render(GOOD_HEADER_INET + ESTABLISHED_TCP_UDP_TERM),
+        )
+
+    # D: ::/0 was dropped from address lists, so a mixed filter lost all IPv6.
+    def testAllIpv6AddressKept(self):
+        self.assertIn(
+            '(src net 10.0.0.0/8 or src net ::/0)',
+            self._Render(GOOD_HEADER + SOURCE_V4_AND_ALL_V6_TERM),
+        )
+
+    # E: "in" and "out" were both accepted, and "in" silently won.
+    def testInAndOutRejected(self):
+        with self.assertRaises(aclgenerator.UnsupportedFilterError):
+            self._Render(GOOD_HEADER_INET_IN_OUT + GOOD_TERM_PROTO_TCP)
+
+    # F: libpcap's tcp[] only reads IPv4, so TCP flags never matched IPv6.
+    def testTcpFlagsIpv6(self):
+        result = self._Render(GOOD_HEADER_INET6 + SYN_OPTION_TERM)
+        self.assertIn('(ip6[6] == 6 and ip6[53] & (tcp-syn) == (tcp-syn))', result)
+        self.assertNotIn('tcp[tcpflags]', result)
+
+    def testTcpFlagsMixed(self):
+        self.assertIn(
+            '((tcp[tcpflags] & (tcp-syn) == (tcp-syn))'
+            ' or (ip6[6] == 6 and ip6[53] & (tcp-syn) == (tcp-syn)))',
+            self._Render(GOOD_HEADER + SYN_OPTION_TERM),
+        )
+
+    # G: inet/inet6 only filtered addresses, so address-less terms matched both families.
+    def testAddressFamilyEnforced(self):
+        self.assertEqual(
+            self._Render(GOOD_HEADER_INET6 + GOOD_TERM_PROTO_TCP), '(ip6 and ((proto \\tcp)))\n'
+        )
+        self.assertEqual(
+            self._Render(GOOD_HEADER_INET + GOOD_TERM_PROTO_TCP), '(ip and ((proto \\tcp)))\n'
+        )
+
+    def testAddressFamilyMatchEverything(self):
+        self.assertEqual(
+            self._Render(GOOD_HEADER_INET6 + DEFAULT_DENY_TERM, invert=True), '(ip6)\n'
+        )
 
     def testDirectionDoesNotLeakIntoNextFilter(self):
         result = self._Render(GOOD_HEADER_IN + GOOD_TERM_PROTO_TCP + GOOD_HEADER + GOOD_TERM_ICMP)

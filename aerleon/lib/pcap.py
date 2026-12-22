@@ -65,8 +65,6 @@ class Term(aclgenerator.Term):
         'rst': 'tcp-rst',
         'urg': 'tcp-urg',
         'psh': 'tcp-push',
-        'all': '(tcp-syn|tcp-ack|tcp-fin|tcp-rst|tcp-urg|tcp-push)',
-        'none': '(tcp-syn&tcp-ack&tcp-fin&tcp-rst&tcp-urg&tcp-push)',
     }
 
     _PROTO_TABLE = {
@@ -182,7 +180,6 @@ class Term(aclgenerator.Term):
         conditions.append(self._GeneratePortStatement(self.term.destination_port, 'dst'))
 
         # icmp-type
-        icmp_types = ['']
         if self.term.icmp_type:
             if self.term.protocol == ['icmp']:
                 af = 'inet'
@@ -194,13 +191,10 @@ class Term(aclgenerator.Term):
                     % ('\n', self.term.name, 'icmp protocol is not defined or not supported.')
                 )
             icmp_types = self.NormalizeIcmpTypes(self.term.icmp_type, self.term.protocol, af)
-
-            if 'icmp' in self.term.protocol:
-                conditions.append(self._GenerateIcmpType(icmp_types, self.term.icmp_code))
+            conditions.append(self._GenerateIcmpType(icmp_types, self.term.icmp_code, af))
 
         # tcp options
-        if 'tcp' in self.term.protocol:
-            conditions.append(self._GenerateTcpOptions(self.term.option))
+        conditions.append(self._GenerateTcpOptions(self.term.option))
 
         # The filter's direction (in/out) is applied by PcapFilter to the whole
         # filter, not to each term: a term with no conditions would otherwise
@@ -260,7 +254,7 @@ class Term(aclgenerator.Term):
 
         addrlist = []
         for d in addrs:
-            if d != 'any' and str(d) != '::/0':
+            if d != 'any':
                 addrlist.append(f'{direction} net {d}')
 
         if not exclude_addrs:
@@ -302,38 +296,82 @@ class Term(aclgenerator.Term):
         return Term.JoinConditionals(conditions, 'or')
 
     def _GenerateTcpOptions(self, options: list[str]) -> str:
+        """Build the expression for the term's TCP options.
+
+        Flag options (and tcp-established) need the protocol to be tcp or unset.
+        established also allows udp, where it matches the high ports, as in the
+        other generators.
+        """
         opts = [str(x) for x in options]
-        tcp_flags_set = []
-        tcp_flags_check = []
-        for next_opt in opts:
-            if next_opt in ('established', 'tcp-established'):
-                tcp_flags_set.append(self._TCP_FLAGS_TABLE['ack'])
-                tcp_flags_check.extend([self._TCP_FLAGS_TABLE['ack']])
+        if not opts:
+            return ''
+        protocols = set(self.term.protocol)
+        flag_opts = [opt for opt in opts if opt != 'established']
+        if flag_opts and protocols - {'tcp'}:
+            raise aclgenerator.UnsupportedFilterError(
+                f'TCP options {flag_opts} need protocol tcp in term {self.term.name}'
+            )
+        established = 'established' in opts
+        if established and (not protocols or protocols - {'tcp', 'udp'}):
+            raise aclgenerator.UnsupportedFilterError(
+                f'established needs protocol tcp or udp in term {self.term.name}'
+            )
 
+        mask = set()  # flags to test
+        value = set()  # those of them that must be set
+        for opt in flag_opts:
+            if opt == 'tcp-established':
+                mask.add('ack')
+                value.add('ack')
+            elif opt in ('all', 'none'):
+                mask.update(self._TCP_FLAGS_TABLE)
+                if opt == 'all':
+                    value.update(self._TCP_FLAGS_TABLE)
             else:
-                # Iterate through flags table, and create list of tcp-flags to append
-                for next_flag in self._TCP_FLAGS_TABLE:
-                    if next_opt.find(next_flag) == 0:
-                        tcp_flags_check.append(self._TCP_FLAGS_TABLE.get(next_flag))
-                        tcp_flags_set.append(self._TCP_FLAGS_TABLE.get(next_flag))
+                mask.add(opt)
+                value.add(opt)
+        if established and 'tcp' in protocols:
+            mask.add('ack')
+            value.add('ack')
 
-        if tcp_flags_check:
-            return '(tcp[tcpflags] & ({}) == ({}))'.format(
-                '|'.join(tcp_flags_check),
-                '|'.join(tcp_flags_set),
+        tcp_cond = self._TcpFlagsCondition(mask, value) if mask else ''
+        udp_cond = ''
+        if established and 'udp' in protocols and not self.term.destination_port:
+            udp_cond = '(dst portrange 1024-65535)'
+        if protocols == {'tcp', 'udp'}:
+            return Term.JoinConditionals(
+                [
+                    Term.JoinConditionals(['(proto \\tcp)', tcp_cond], 'and'),
+                    Term.JoinConditionals(['(proto \\udp)', udp_cond], 'and'),
+                ],
+                'or',
             )
-        return ''
+        return tcp_cond or udp_cond
 
-    def _GenerateIcmpType(self, icmp_types: list[int], icmp_code: list[int]) -> str:
-        rtr_str = ''
-        if icmp_types:
-            code_strings = ['']
-            if icmp_code:
-                code_strings = [' and icmp[icmpcode] == %d' % code for code in icmp_code]
-            rtr_str = Term.JoinConditionals(
-                ['icmp[icmptype] == %d%s' % (x, y) for y in code_strings for x in icmp_types], 'or'
-            )
-        return rtr_str
+    def _TcpFlagsCondition(self, mask: set[str], value: set[str]) -> str:
+        """Test the TCP flags in mask, requiring those in value to be set.
+
+        libpcap's tcp[] only reads IPv4 packets, so IPv6 reads the flags at a
+        fixed offset (byte 13 of a TCP header right after the 40-byte IPv6
+        header), which doesn't match packets with extension headers.
+        """
+        names = lambda flags: '|'.join(v for k, v in self._TCP_FLAGS_TABLE.items() if k in flags)
+        want = f'({names(value)})' if value else '0'
+        v4 = f'(tcp[tcpflags] & ({names(mask)}) == {want})'
+        v6 = f'(ip6[6] == 6 and ip6[53] & ({names(mask)}) == {want})'
+        if self.af == 'inet':
+            return v4
+        if self.af == 'inet6':
+            return v6
+        return Term.JoinConditionals([v4, v6], 'or')
+
+    def _GenerateIcmpType(self, icmp_types: list[int], icmp_code: list[int], af: str) -> str:
+        field = 'icmp6[icmp6type]' if af == 'inet6' else 'icmp[icmptype]'
+        code_field = 'icmp6[icmp6code]' if af == 'inet6' else 'icmp[icmpcode]'
+        code_strings = [f' and {code_field} == {code}' for code in icmp_code] or ['']
+        return Term.JoinConditionals(
+            [f'{field} == {x}{y}' for y in code_strings for x in icmp_types], 'or'
+        )
 
 
 class PcapFilter(aclgenerator.ACLGenerator):
@@ -425,6 +463,10 @@ class PcapFilter(aclgenerator.ACLGenerator):
                         )
                     )
 
+            if 'in' in filter_options and 'out' in filter_options:
+                raise aclgenerator.UnsupportedFilterError(
+                    f'May only specify one of in or out in filter options: {filter_options}'
+                )
             if 'in' in filter_options:
                 direction = 'in'
             elif 'out' in filter_options:
@@ -471,6 +513,8 @@ class PcapFilter(aclgenerator.ACLGenerator):
     _MATCH_NOTHING = '(len < 0)'
 
     _DIRECTION_CONDITIONS = {'in': 'dst net localhost', 'out': 'src net localhost'}
+
+    _FAMILY_CONDITIONS = {'inet': 'ip', 'inet6': 'ip6'}
 
     @staticmethod
     def _Or(conditions: list[str]) -> str:
@@ -521,20 +565,26 @@ class PcapFilter(aclgenerator.ACLGenerator):
         for (
             unused_header,
             unused_filter_name,
-            unused_filter_type,
+            filter_type,
             terms,
             direction,
         ) in self.pcap_policies:
             filter_str = self._FirstMatch(terms, actions)
             if filter_str == self._MATCH_NOTHING:
                 continue
-            # Directional filters only match traffic to or from this host.
-            # 'localhost' is a placeholder: the caller must replace it with
-            # the local machine's addresses.
-            if direction in self._DIRECTION_CONDITIONS:
-                filter_str = Term.JoinConditionals(
-                    [self._DIRECTION_CONDITIONS[direction], filter_str], 'and'
+            # An inet or inet6 filter only matches its own family. Directional
+            # filters only match traffic to or from this host: 'localhost' is a
+            # placeholder the caller must replace with the local addresses.
+            scope = [
+                cond
+                for cond in (
+                    self._FAMILY_CONDITIONS.get(filter_type),
+                    self._DIRECTION_CONDITIONS.get(direction),
                 )
+                if cond
+            ]
+            if scope:
+                filter_str = Term.JoinConditionals([*scope, filter_str], 'and')
             elif not filter_str:
                 # this filter matches every packet, so the whole expression does
                 return '\n'

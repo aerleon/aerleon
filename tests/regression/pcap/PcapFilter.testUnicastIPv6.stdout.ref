@@ -1,2 +1,2 @@
-(dst net localhost and ((proto \tcp)))
+(dst net localhost and ((dst net ::/0) and (proto \tcp)))
 
