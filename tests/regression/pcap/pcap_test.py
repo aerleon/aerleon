@@ -232,6 +232,20 @@ term default-deny {
 }
 """
 
+DENY_SMTP_TERM = """
+term deny-smtp {
+  protocol:: tcp
+  destination-port:: SMTP
+  action:: deny
+}
+"""
+
+ACCEPT_ALL_TERM = """
+term allow-all {
+  action:: accept
+}
+"""
+
 SOURCE_EXCLUDE_TERM = """
 term accept-prod-except-mgmt {
   source-address:: PROD_NETWRK
@@ -689,6 +703,29 @@ class PcapFilter(absltest.TestCase):
     def testDirectionDoesNotLeakIntoNextFilter(self):
         result = self._Render(GOOD_HEADER_IN + GOOD_TERM_PROTO_TCP + GOOD_HEADER + GOOD_TERM_ICMP)
         self.assertEqual(result.count('net localhost'), 1)
+
+    def testCatchAllTermKeepsDirection(self):
+        # A catch-all term after a deny term must still only match inbound
+        # traffic, not "everything except inbound SMTP".
+        policy_text = GOOD_HEADER_IN + DENY_SMTP_TERM + ACCEPT_ALL_TERM
+        self.assertEqual(
+            self._Render(policy_text),
+            '(dst net localhost and not ((proto \\tcp) and (dst port 25)))\n',
+        )
+        self.assertEqual(
+            self._Render(policy_text, invert=True),
+            '(dst net localhost and ((proto \\tcp) and (dst port 25)))\n',
+        )
+
+    def testMatchEverythingTermKeepsDirection(self):
+        self.assertEqual(self._Render(GOOD_HEADER_OUT + ACCEPT_ALL_TERM), '(src net localhost)\n')
+        self.assertEqual(
+            self._Render(GOOD_HEADER_OUT + ACCEPT_ALL_TERM + GOOD_HEADER + GOOD_TERM_ICMP),
+            '(src net localhost)\nor\n((proto \\icmp))\n',
+        )
+
+    def testDirectionalFilterMatchingNothing(self):
+        self.assertEqual(self._Render(GOOD_HEADER_IN + DEFAULT_DENY_TERM), '(len < 0)\n')
 
     def testAclgenWritesAcceptAndDenyFiles(self):
         with tempfile.TemporaryDirectory() as tmp:

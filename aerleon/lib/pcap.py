@@ -96,7 +96,8 @@ class Term(aclgenerator.Term):
           term: A policy.Term object to represent in packetfilter.
           filter_name: The name of the filter chan to attach the term to.
           af: Which address family ('inet' or 'inet6') to apply the term to.
-          direction: Direction of the flow.
+          direction: Direction of the flow. Unused: PcapFilter applies the
+            direction to the whole filter.
 
         Raises:
           aclgenerator.UnsupportedFilterError: Filter is not supported.
@@ -201,20 +202,10 @@ class Term(aclgenerator.Term):
         if 'tcp' in self.term.protocol:
             conditions.append(self._GenerateTcpOptions(self.term.option))
 
-        cond = Term.JoinConditionals(conditions, 'and')
-
-        # Note that directionally-based pcap filter requires post-processing to
-        # replace 'localhost' with whatever the IP(s) of the local machine happen
-        # to be.  This bit of logic ensure there's a placeholder with the
-        # appropriate booleans around it.  We also have to check that there exists
-        # some form of condition already, else we'll end up with something overly
-        # broad like 'dst net localhost' (e.g., 'default-deny').
-        if cond and self.direction == 'in':
-            cond = Term.JoinConditionals(['dst net localhost', cond], 'and')
-        elif cond and self.direction == 'out':
-            cond = Term.JoinConditionals(['src net localhost', cond], 'and')
-
-        return cond
+        # The filter's direction (in/out) is applied by PcapFilter to the whole
+        # filter, not to each term: a term with no conditions would otherwise
+        # lose it.
+        return Term.JoinConditionals(conditions, 'and')
 
     def _CheckAddressAf(self, addrs: list[IPv4 | IPv6]) -> list[str | IPv4 | IPv6]:
         """Verify that the requested address-family matches the address's family."""
@@ -473,11 +464,13 @@ class PcapFilter(aclgenerator.ACLGenerator):
                 if term.action[0] in ('accept', 'deny', 'reject'):
                     new_terms.append(self._TERM(term, filter_name, filter_type, direction))
 
-            self.pcap_policies.append((header, filter_name, filter_type, new_terms))
+            self.pcap_policies.append((header, filter_name, filter_type, new_terms, direction))
 
     # libpcap has no "false" literal, so this stands in for an expression that
     # matches no packets.
     _MATCH_NOTHING = '(len < 0)'
+
+    _DIRECTION_CONDITIONS = {'in': 'dst net localhost', 'out': 'src net localhost'}
 
     @staticmethod
     def _Or(conditions: list[str]) -> str:
@@ -530,13 +523,22 @@ class PcapFilter(aclgenerator.ACLGenerator):
             unused_filter_name,
             unused_filter_type,
             terms,
+            direction,
         ) in self.pcap_policies:
             filter_str = self._FirstMatch(terms, actions)
-            if not filter_str:
+            if filter_str == self._MATCH_NOTHING:
+                continue
+            # Directional filters only match traffic to or from this host.
+            # 'localhost' is a placeholder: the caller must replace it with
+            # the local machine's addresses.
+            if direction in self._DIRECTION_CONDITIONS:
+                filter_str = Term.JoinConditionals(
+                    [self._DIRECTION_CONDITIONS[direction], filter_str], 'and'
+                )
+            elif not filter_str:
                 # this filter matches every packet, so the whole expression does
                 return '\n'
-            if filter_str != self._MATCH_NOTHING:
-                target.append(filter_str)
+            target.append(filter_str)
 
         if not target:
             return self._MATCH_NOTHING + '\n'
