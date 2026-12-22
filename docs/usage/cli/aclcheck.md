@@ -9,7 +9,7 @@
 | `-p`, `--policy-file`, `--policy_file` | — | The policy file to check. Required. |
 | `--definitions-directory`, `--definitions_directory` | `./def` | Directory of network and service definition files. Subdirectories are not searched. |
 | `--base-directory`, `--base_directory` | `./policies` | Directory that relative include paths in the policy are resolved against. |
-| `--config-file`, `--config_file` | — | Read the config from this YAML file instead of `aerleon.yml` in the current directory. |
+| `--config-file`, `--config_file` | — | Read options from this file instead of `./aerleon.yml`. |
 | `-s`, `--source` | `any` | Source IP address or network. |
 | `-d`, `--destination` | `200.1.1.1` | Destination IP address or network. |
 | `--proto`, `--protocol` | `any` | Protocol, such as `tcp`, `udp` or `icmp`. |
@@ -21,7 +21,7 @@
 | `--icmp-code`, `--icmp_code` | — | ICMP code of the packet, a number. Terms whose `icmp-code` does not include it are skipped. `--icmp-code 0` is currently ignored, so terms are not filtered by code. |
 | `--tcp-flags`, `--tcp_flags` | — | Comma-separated TCP flags set on the packet, such as `syn,ack`. Only used with `--proto tcp`; otherwise ignored. Terms whose flag options the packet does not satisfy are skipped (see _[Reading the output](#reading-the-output)_). |
 
-`base_directory` and `definitions_directory` can also be set in `aerleon.yml`. See _[Config file](index.md#config-file)_.
+`base_directory` and `definitions_directory` can also be set in `aerleon.yml`. See _[Configuration file](index.md#configuration-file)_.
 
 ## Reading the output
 

@@ -2,7 +2,7 @@
 
 `cgrep` answers queries about the network and service definitions: which tokens contain an address, which addresses or ports a token expands to, and which service tokens contain a port. It reads definition files only; it takes no policy.
 
-It reads definitions from `./def` by default. Use `-d` (`--def`, `--definitions_directory`) to read another directory. `cgrep` does not read `aerleon.yml` (see _[Config file](index.md#config-file)_).
+It reads definitions from `./def` by default. Use `-d` (`--def`, `--definitions_directory`) to read another directory. `cgrep` does not read `aerleon.yml` (see _[Configuration file](index.md#configuration-file)_).
 
 Results from `-i`, `-t` and `-g` are log lines on stderr, prefixed `INFO:root:`. For `-o`, `-s` and `-p` the header is a log line on stderr and the list is printed on stdout. The examples below show both streams together.
 
@@ -10,7 +10,7 @@ Results from `-i`, `-t` and `-g` are log lines on stderr, prefixed `INFO:root:`.
 
 | Flag | Default | Description |
 | ---- | ------- | ----------- |
-| `-d`, `--def`, `--definitions_directory` | `./def` | Directory of network and service definition files. Subdirectories are not searched. |
+| `-d`, `--def`, `--definitions_directory` | `./def` | Directory of network and service definition files. Subdirectories are not searched. Not read from `aerleon.yml`. |
 | `-i`, `--ip` | — | List the network tokens that contain each given IP address or network. Takes one or more. |
 | `-t`, `--token` | — | Say whether the address given with `-i` is in this network token. Needs `-i`. If `-i` has several addresses, only the last one is reported. |
 | `-c`, `--cmp` | — | Compare two network tokens. Currently fails (see the warning below). |

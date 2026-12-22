@@ -11,12 +11,12 @@ Tested with pol2yaml 1.2.1.
 | `--base_directory` | `./policies` | Convert the `.pol` and `.inc` files in this directory and its subdirectories. The original files are left in place. |
 | `--definitions_directory` | `./def` | Convert the `.net` and `.svc` files in this directory and its subdirectories. The original files are left in place. |
 | `--output_directory` | `.` | Write the YAML files under this directory, mirroring the input tree: `policies/pol/x.pol` becomes `out/policies/pol/x.yaml` with `--output_directory out`. With the default and relative input directories, each YAML file is written next to its source. An absolute input path is also recreated under this directory, so by default `/srv/policies` is written to `./srv/policies`. |
-| `-c`, `--config_file` | — | Read `base_directory` and `definitions_directory` from this YAML file instead of `aerleon.yml` in the current directory. |
+| `-c`, `--config_file` | — | Read `base_directory` and `definitions_directory` from this file instead of `./aerleon.yml`. |
 | `--no_collapse` | `false` | In `.pol` and `.inc` output, write every list with one item per line. Without it, lists are written as space-separated values on one line where possible. Definition files are not affected. |
 | `--no_fix_include` | `false` | Keep the `.inc` extension in include file names. Without it, `.inc` becomes `.yaml` in the output. The usage line of `--help` spells this `--no-fix-include`, which is silently ignored. |
 | `-s`, `--sanity_check` | `false` | Run `aclgen` on both the original and the YAML files and compare the results. Needs Aerleon or `pipx`. An `aclgen` error is not reported: if `aclgen` writes nothing for both sets of files, the check still passes. If it fails on only one set, the outputs differ and the check fails. |
 
-`base_directory` and `definitions_directory` can also be set in `aerleon.yml`; `pol2yaml` reads no other keys from it. See _[Config file](index.md#config-file)_.
+`base_directory` and `definitions_directory` can also be set in `aerleon.yml`; `pol2yaml` reads no other keys from it. See _[Configuration file](index.md#configuration-file)_.
 
 ## Examples
 
@@ -158,7 +158,7 @@ Tested with pol2yaml 1.2.1.
 
             Do not leave both the `.pol` and the converted `.yaml` policy in `pol/` either. `aclgen` raises no error: it renders both files, which write to the same output names, so one set of output files silently overwrites the other. With `edge-inbound.pol` and `edge-inbound.yaml` both present, `aclgen` reports `2 pol files found` and `writing 4 files to disk`, but only `edge-inbound.acl` and `edge-inbound.jcl` result.
 
-    6. **Run `aclgen`.** With only the YAML files left, `aclgen` succeeds and writes the Cisco and Juniper files to the current directory:
+    6. **Run `aclgen`.** With only the YAML files left, `aclgen` succeeds and writes the Cisco and Juniper files to the working directory:
 
         ```
         ./edge-inbound.acl

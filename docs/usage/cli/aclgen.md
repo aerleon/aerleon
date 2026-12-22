@@ -18,9 +18,9 @@
 | `--[no]debug` | `false` | Log detailed messages. |
 | `--[no]verbose` | — | Unused. Use `--debug` instead. |
 | `--[no]recursive` | — | Unused. The search under `base_directory` is always recursive. |
-| `--config_file` | — | Read options from this YAML file instead of `aerleon.yml` in the current directory. Repeat the flag to read several files; later files override earlier ones. |
+| `--config_file` | — | Read options from this file instead of `./aerleon.yml`. Repeat the flag to read several files; later files override earlier ones. |
 
-Every flag in this table except `--config_file` can also be set in `aerleon.yml`, using its name without the dashes (and without `[no]`). See _[Config file](index.md#config-file)_.
+Every flag in this table except `--config_file` can also be set in `aerleon.yml`, using its name without the dashes (and without `[no]`). See _[Configuration file](index.md#configuration-file)_.
 
 ## Finding policy files
 
