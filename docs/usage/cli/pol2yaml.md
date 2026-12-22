@@ -12,9 +12,9 @@ Tested with pol2yaml 1.2.1.
 | `--definitions_directory` | `./def` | Convert the `.net` and `.svc` files in this directory and its subdirectories. The original files are left in place. |
 | `--output_directory` | `.` | Write the YAML files under this directory, mirroring the input tree: `policies/pol/x.pol` becomes `out/policies/pol/x.yaml` with `--output_directory out`. With the default and relative input directories, each YAML file is written next to its source. An absolute input path is also recreated under this directory, so by default `/srv/policies` is written to `./srv/policies`. |
 | `-c`, `--config_file` | — | Read `base_directory` and `definitions_directory` from this YAML file instead of `aerleon.yml` in the current directory. |
-| `--no_collapse` | `false` | Write every list with one item per line. Without it, lists are written as space-separated values on one line where possible. |
+| `--no_collapse` | `false` | In `.pol` and `.inc` output, write every list with one item per line. Without it, lists are written as space-separated values on one line where possible. Definition files are not affected. |
 | `--no_fix_include` | `false` | Keep the `.inc` extension in include file names. Without it, `.inc` becomes `.yaml` in the output. The usage line of `--help` spells this `--no-fix-include`, which is silently ignored. |
-| `-s`, `--sanity_check` | `false` | Run `aclgen` on both the original and the YAML files and compare the results. Needs Aerleon or `pipx`. An `aclgen` error is not reported: if `aclgen` writes nothing for either set of files, the check still passes. |
+| `-s`, `--sanity_check` | `false` | Run `aclgen` on both the original and the YAML files and compare the results. Needs Aerleon or `pipx`. An `aclgen` error is not reported: if `aclgen` writes nothing for both sets of files, the check still passes. If it fails on only one set, the outputs differ and the check fails. |
 
 `base_directory` and `definitions_directory` can also be set in `aerleon.yml`; `pol2yaml` reads no other keys from it. See _[Config file](index.md#config-file)_.
 
@@ -81,7 +81,7 @@ Tested with pol2yaml 1.2.1.
         definitions_directory: ./def
         ```
 
-    3. **Convert and sanity-check.** `-s` runs `aclgen` on the original files and on the YAML files and compares the results. To do this it tries `python3 -m aerleon`, then `python3 -m pipx run aerleon`, then `aclgen`, and uses the first that works.
+    3. **Convert and sanity-check.** `-s` runs `aclgen` on the original files and on the YAML files and compares the results. To do this it tries several ways to run `aclgen`, including `python3 -m aerleon`, then `python3 -m pipx run aerleon`, then `aclgen`, and uses the first that works.
 
         ```
         $ npx --yes pol2yaml@1.2.1 -s
