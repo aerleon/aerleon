@@ -14,33 +14,25 @@
 # limitations under the License.
 """Pcap filter generator.
 
-This generate a pcap packet filter expression that either:
-  1) Matches (i.e., captures), the packets that match the ACCEPT clauses
-     specified in a given policy, or
-  2) Matches the packets that match opposite of that, i.e., the DENY or REJECT
-     clauses.
-Support tcp flags matching and icmptypes, including ipv6/icmpv6, but not much
-else past the standard addres, port, and protocol conditions.
+Renders a policy as a libpcap filter expression (for tcpdump and similar
+tools) that matches either:
+  1) the packets the policy accepts, or
+  2) with invert=True, the packets it denies or rejects.
 
-Note that this is still alpha and will likely require more testing prior to
-having more confidence in it.
-
-Stolen liberally from packetfilter.py.
+Terms are evaluated first-match, as in the other generators. Supports
+addresses, ports, protocols, TCP flags and ICMP/ICMPv6 types and codes.
 """
+
+import dataclasses
 
 from absl import logging
 
-from aerleon.lib import aclgenerator
+from aerleon.lib import aclgenerator, policy
 from aerleon.lib.nacaddr import IPv4, IPv6
-from aerleon.lib.policy import Policy, Term
 
 
 class Error(aclgenerator.Error):
     """Base error class."""
-
-
-class UnsupportedActionError(Error):
-    """Raised when we see an unsupported action."""
 
 
 class UnsupportedTargetOptionError(Error):
@@ -51,12 +43,6 @@ class Term(aclgenerator.Term):
     """Generate pcap filter to match a policy term."""
 
     _PLATFORM = 'pcap'
-    _ACTION_TABLE = {
-        'accept': '',
-        'deny': '',
-        'reject': '',
-        'next': '',
-    }
 
     _TCP_FLAGS_TABLE = {
         'syn': 'tcp-syn',
@@ -79,34 +65,24 @@ class Term(aclgenerator.Term):
         'pim': 'proto \\pim',
         'tcp': 'proto \\tcp',
         'udp': 'proto \\udp',
-        # bpf supports "\vrrp", but some winpcap version dont' recognize it,
+        # bpf supports "\vrrp", but some winpcap versions don't recognize it,
         # so use the IANA protocol number for it:
         'vrrp': 'proto 112',
         'hopopt': 'ip6 protochain 0',
     }
 
-    def __init__(
-        self, term: Term, filter_name: str, af: str = 'inet', direction: str = ''
-    ) -> None:
+    def __init__(self, term: policy.Term, af: str = 'inet') -> None:
         """Setup a new term.
 
         Args:
-          term: A policy.Term object to represent in packetfilter.
-          filter_name: The name of the filter chan to attach the term to.
-          af: Which address family ('inet' or 'inet6') to apply the term to.
-          direction: Direction of the flow. Unused: PcapFilter applies the
-            direction to the whole filter.
+          term: The policy term to render.
+          af: The filter's address family: 'inet', 'inet6' or 'mixed'.
 
         Raises:
           aclgenerator.UnsupportedFilterError: Filter is not supported.
         """
         super().__init__(term)
-        self.term = term  # term object
-        self.filter = filter_name  # actual name of filter
-        self.options = []
-        self.default_action = 'deny'
         self.af = af
-        self.direction = direction
 
     def __str__(self) -> str:
         """Render config output from this term object."""
@@ -118,68 +94,30 @@ class Term(aclgenerator.Term):
     def Condition(self) -> str | None:
         """Build the pcap expression matching this term.
 
+        The filter's address family and direction (in/out) are applied by
+        PcapFilter to the whole filter, not to each term: a term with no
+        conditions would otherwise lose them.
+
         Returns:
           None if the term can't match any packet (none of its addresses are in
           this address family, or its exclusions cover all of them), the empty
           string if it matches every packet, otherwise the expression.
         """
         conditions = []
+        for addrs, excludes, direction in (
+            (self.term.source_address, self.term.source_address_exclude, 'src'),
+            (self.term.destination_address, self.term.destination_address_exclude, 'dst'),
+        ):
+            cond = self._AddressCondition(addrs, excludes, direction)
+            if cond is None:
+                return None
+            conditions.append(cond)
 
-        # if terms does not specify action, use filter default action
-        if not self.term.action:
-            self.term.action[0].value = self.default_action
-        if str(self.term.action[0]) not in self._ACTION_TABLE:
-            raise aclgenerator.UnsupportedFilterError(
-                '%s %s %s %s'
-                % ('\n', self.term.name, self.term.action[0], 'action not currently supported.')
-            )
-
-        # source address
-        term_saddrs = self._CheckAddressAf(self.term.source_address)
-        if not term_saddrs:
-            if self.af != 'mixed':
-                logging.warning(
-                    self.NO_AF_LOG_ADDR.substitute(
-                        term=self.term.name, direction='source', af=self.af
-                    )
-                )
-            return None
-
-        saddr = self._GenerateAddrStatement(term_saddrs, self.term.source_address_exclude, 'src')
-        if saddr is None:
-            return None
-        conditions.append(saddr)
-
-        # destination address
-        term_daddrs = self._CheckAddressAf(self.term.destination_address)
-        if not term_daddrs:
-            if self.af != 'mixed':
-                logging.warning(
-                    self.NO_AF_LOG_ADDR.substitute(
-                        term=self.term.name, direction='destination', af=self.af
-                    )
-                )
-            return None
-
-        daddr = self._GenerateAddrStatement(
-            term_daddrs, self.term.destination_address_exclude, 'dst'
-        )
-        if daddr is None:
-            return None
-        conditions.append(daddr)
-
-        # protocol
-        if self.term.protocol_except:
-            raise aclgenerator.UnsupportedFilterError(
-                '%s %s %s'
-                % ('\n', self.term.name, 'protocol_except logic not currently supported.')
-            )
         conditions.append(self._GenerateProtoStatement(self.term.protocol))
 
         conditions.append(self._GeneratePortStatement(self.term.source_port, 'src'))
         conditions.append(self._GeneratePortStatement(self.term.destination_port, 'dst'))
 
-        # icmp-type
         if self.term.icmp_type:
             if self.term.protocol == ['icmp']:
                 af = 'inet'
@@ -187,32 +125,21 @@ class Term(aclgenerator.Term):
                 af = 'inet6'
             else:
                 raise aclgenerator.UnsupportedFilterError(
-                    '%s %s %s'
-                    % ('\n', self.term.name, 'icmp protocol is not defined or not supported.')
+                    f'icmp-type needs protocol icmp or icmpv6 in term {self.term.name}'
                 )
             icmp_types = self.NormalizeIcmpTypes(self.term.icmp_type, self.term.protocol, af)
             conditions.append(self._GenerateIcmpType(icmp_types, self.term.icmp_code, af))
 
-        # tcp options
         conditions.append(self._GenerateTcpOptions(self.term.option))
 
-        # The filter's direction (in/out) is applied by PcapFilter to the whole
-        # filter, not to each term: a term with no conditions would otherwise
-        # lose it.
         return Term.JoinConditionals(conditions, 'and')
 
-    def _CheckAddressAf(self, addrs: list[IPv4 | IPv6]) -> list[str | IPv4 | IPv6]:
-        """Verify that the requested address-family matches the address's family."""
-        if not addrs:
-            return ['any']
+    def _InFamily(self, addrs: list[IPv4 | IPv6]) -> list[IPv4 | IPv6]:
+        """Return the addresses in this filter's address family."""
         if self.af == 'mixed':
-            return addrs
-        af_addrs = []
-        af = self.NormalizeAddressFamily(self.af)
-        for addr in addrs:
-            if addr.version == af:
-                af_addrs.append(addr)
-        return af_addrs
+            return list(addrs)
+        version = self.NormalizeAddressFamily(self.af)
+        return [addr for addr in addrs if addr.version == version]
 
     @staticmethod
     def JoinConditionals(condition_list: list[str], operator: str) -> str:
@@ -237,46 +164,53 @@ class Term(aclgenerator.Term):
         res = f'({op.join(condition_list)})'
         return res
 
-    def _GenerateAddrStatement(
-        self,
-        addrs: list[str | IPv6 | IPv4],
-        exclude_addrs: list[IPv6 | IPv4],
-        direction: str,
+    def _AddressCondition(
+        self, addrs: list[IPv4 | IPv6], excludes: list[IPv4 | IPv6], direction: str
     ) -> str | None:
-        """Build the address expression for one direction.
+        """Build the address expression for one direction ('src' or 'dst').
+
+        An empty addrs means the term gives no addresses, so every address
+        matches.
 
         Returns:
-          None if the exclusions cover every address, so no packet can match,
-          the empty string if every address matches, otherwise the expression.
+          None if no packet can match (no addresses in this family, or the
+          exclusions cover all of them), the empty string if every address
+          matches, otherwise the expression.
         """
-        if exclude_addrs and self._ExcludesEveryAddress(addrs, exclude_addrs):
+        if addrs:
+            addrs = self._InFamily(addrs)
+            if not addrs:
+                # only possible in an inet or inet6 filter
+                logging.warning(
+                    self.NO_AF_LOG_ADDR.substitute(
+                        term=self.term.name,
+                        direction={'src': 'source', 'dst': 'destination'}[direction],
+                        af=self.af,
+                    )
+                )
+                return None
+        excludes = self._InFamily(excludes)
+        if excludes and self._ExcludesEveryAddress(addrs, excludes):
             return None
 
-        addrlist = []
-        for d in addrs:
-            if d != 'any':
-                addrlist.append(f'{direction} net {d}')
+        include = Term.JoinConditionals([f'{direction} net {a}' for a in addrs], 'or')
+        if not excludes:
+            return include
+        exclude = Term.JoinConditionals([f'{direction} net {a}' for a in excludes], 'or')
+        if not include:
+            return f'not {exclude}'
+        return Term.JoinConditionals([include, exclude], 'and not')
 
-        if not exclude_addrs:
-            return Term.JoinConditionals(addrlist, 'or')
-
-        excludes = Term.JoinConditionals([f'{direction} net {d}' for d in exclude_addrs], 'or')
-        if not addrlist:
-            return f'not {excludes}'
-        return Term.JoinConditionals([Term.JoinConditionals(addrlist, 'or'), excludes], 'and not')
-
-    def _ExcludesEveryAddress(
-        self, addrs: list[str | IPv6 | IPv4], exclude_addrs: list[IPv6 | IPv4]
-    ) -> bool:
-        """Return True if every address in addrs is inside one of exclude_addrs."""
-        if addrs == ['any']:
+    def _ExcludesEveryAddress(self, addrs: list[IPv4 | IPv6], excludes: list[IPv4 | IPv6]) -> bool:
+        """Return True if every address in addrs is inside one of excludes."""
+        if not addrs:
             # no addresses were given, so the term covers the filter's whole families
             addrs = {
                 'inet': [IPv4('0.0.0.0/0')],
                 'inet6': [IPv6('::/0')],
             }.get(self.af, [IPv4('0.0.0.0/0'), IPv6('::/0')])
         return all(
-            any(addr.version == ex.version and addr.subnet_of(ex) for ex in exclude_addrs)
+            any(addr.version == ex.version and addr.subnet_of(ex) for ex in excludes)
             for addr in addrs
         )
 
@@ -381,12 +315,20 @@ class Term(aclgenerator.Term):
         )
 
 
-class PcapFilter(aclgenerator.ACLGenerator):
-    """Generates filters and terms from provided policy object.
+@dataclasses.dataclass
+class _Filter:
+    """One policy filter (header and its terms) for this target."""
 
-    Note that since pcap isn't actually a firewall grammar, this generates a
-    filter that only matches matches that which would be accepted by the
-    specified policy.
+    terms: list[Term]
+    af: str  # 'inet', 'inet6' or 'mixed'
+    direction: str  # 'in', 'out' or ''
+
+
+class PcapFilter(aclgenerator.ACLGenerator):
+    """Generates a pcap filter expression from a policy.
+
+    pcap isn't a firewall grammar, so this renders an expression matching the
+    packets the policy accepts, or with invert=True the ones it denies.
     """
 
     _PLATFORM = 'pcap'
@@ -397,22 +339,32 @@ class PcapFilter(aclgenerator.ACLGenerator):
     # warning about it at debug level.
     WARN_IF_UNSUPPORTED = aclgenerator.ACLGenerator.WARN_IF_UNSUPPORTED - {'logging'}
 
-    def __init__(self, *args, **kwargs) -> None:
+    _ADDRESS_FAMILIES = ('inet', 'inet6', 'mixed')
+    _DIRECTIONS = ('in', 'out')
+
+    # libpcap has no "false" literal, so this stands in for an expression that
+    # matches no packets.
+    _MATCH_NOTHING = '(len < 0)'
+
+    # An inet or inet6 filter only matches its own family.
+    _FAMILY_CONDITIONS = {'inet': 'ip', 'inet6': 'ip6'}
+
+    # Directional filters only match traffic to or from this host. 'localhost'
+    # is a placeholder the caller must replace with the local addresses.
+    _DIRECTION_CONDITIONS = {'in': 'dst net localhost', 'out': 'src net localhost'}
+
+    def __init__(self, *args, invert: bool = False, **kwargs) -> None:
         """Initialize a PcapFilter generator.
 
-        Takes standard ACLGenerator arguments, as well as an 'invert' kwarg.  If
-        this argument is true, the pcap filter will be reversed, such that it
-        matches all those packets that would be denied by the specified policy.
+        Takes the standard ACLGenerator arguments.
 
         Args:
           *args: Arguments.
+          invert: Match the packets the policy denies or rejects, instead of
+            the ones it accepts.
           **kwargs: Keyword arguments.
-
         """
-        self._invert = False
-        if 'invert' in kwargs:
-            self._invert = kwargs['invert']
-            del kwargs['invert']
+        self._invert = invert
         super().__init__(*args, **kwargs)
 
     def _BuildTokens(self) -> tuple[set[str], dict[str, set[str]]]:
@@ -446,56 +398,24 @@ class PcapFilter(aclgenerator.ACLGenerator):
 
         return supported_tokens, supported_sub_tokens
 
-    def _TranslatePolicy(self, pol: Policy, exp_info: int) -> None:
-        self.pcap_policies = []
-        good_afs = ['inet', 'inet6', 'mixed']
-        good_options = ['in', 'out']
-
+    def _TranslatePolicy(self, pol: policy.Policy, exp_info: int) -> None:
+        self.pcap_filters = []
         for header, terms in pol.filters:
-            filter_type = None
-            direction = ''
             filter_options = header.FilterOptions(self._PLATFORM)[1:]
-            filter_name = header.FilterName(self._PLATFORM)
-
-            # ensure all options after the filter name are expected
             for opt in filter_options:
-                if opt not in good_afs + good_options:
+                if opt not in self._ADDRESS_FAMILIES + self._DIRECTIONS:
                     raise UnsupportedTargetOptionError(
-                        '%s %s %s %s'
-                        % (
-                            '\nUnsupported option found in',
-                            self._PLATFORM,
-                            'target definition:',
-                            opt,
-                        )
+                        f'Unsupported option found in {self._PLATFORM} target definition: {opt}'
                     )
-
-            if 'in' in filter_options and 'out' in filter_options:
-                raise aclgenerator.UnsupportedFilterError(
-                    f'May only specify one of in or out in filter options: {filter_options}'
-                )
-            if 'in' in filter_options:
-                direction = 'in'
-            elif 'out' in filter_options:
-                direction = 'out'
-
-            # Check for matching af
-            for address_family in good_afs:
-                if address_family in filter_options:
-                    # should not specify more than one AF in options
-                    if filter_type is not None:
-                        raise aclgenerator.UnsupportedFilterError(
-                            '%s %s %s %s'
-                            % (
-                                '\nMay only specify one of',
-                                good_afs,
-                                'in filter options:',
-                                filter_options,
-                            )
-                        )
-                    filter_type = address_family
-            if filter_type is None:
-                filter_type = 'mixed'
+            afs = [opt for opt in filter_options if opt in self._ADDRESS_FAMILIES]
+            directions = [opt for opt in filter_options if opt in self._DIRECTIONS]
+            for found, allowed in ((afs, self._ADDRESS_FAMILIES), (directions, self._DIRECTIONS)):
+                if len(found) > 1:
+                    raise aclgenerator.UnsupportedFilterError(
+                        f'May only specify one of {list(allowed)} in filter options: '
+                        f'{filter_options}'
+                    )
+            af = afs[0] if afs else 'mixed'
 
             # add the terms, in policy order
             new_terms = []
@@ -506,22 +426,11 @@ class PcapFilter(aclgenerator.ACLGenerator):
                         f'You have a duplicate term: {term.name}'
                     )
                 term_names.add(term.name)
-
-                if not term:
-                    continue
-
+                # next terms don't decide a packet's fate, so they're skipped
                 if term.action[0] in ('accept', 'deny', 'reject'):
-                    new_terms.append(self._TERM(term, filter_name, filter_type, direction))
+                    new_terms.append(self._TERM(term, af))
 
-            self.pcap_policies.append((header, filter_name, filter_type, new_terms, direction))
-
-    # libpcap has no "false" literal, so this stands in for an expression that
-    # matches no packets.
-    _MATCH_NOTHING = '(len < 0)'
-
-    _DIRECTION_CONDITIONS = {'in': 'dst net localhost', 'out': 'src net localhost'}
-
-    _FAMILY_CONDITIONS = {'inet': 'ip', 'inet6': 'ip6'}
+            self.pcap_filters.append(_Filter(new_terms, af, directions[0] if directions else ''))
 
     @staticmethod
     def _Or(conditions: list[str]) -> str:
@@ -529,11 +438,13 @@ class PcapFilter(aclgenerator.ACLGenerator):
             return conditions[0]
         return Term.JoinConditionals(conditions, 'or')
 
-    def _FirstMatch(self, terms: list[Term], actions: set[str]) -> str:
+    def _FirstMatch(self, terms: list[Term], actions: set[str]) -> str | None:
         """Build an expression matching packets whose first matching term has one of actions.
 
-        Returns the empty string, which libpcap treats as matching every packet,
-        if every packet's first matching term has one of actions.
+        Returns:
+          None if no packet's first matching term has one of actions, the empty
+          string (which libpcap treats as matching every packet) if every
+          packet's does, otherwise the expression.
         """
         matched = []
         earlier = []  # conditions of earlier terms with other actions
@@ -558,35 +469,23 @@ class PcapFilter(aclgenerator.ACLGenerator):
                 earlier.append(condition)
 
         if not matched:
-            return self._MATCH_NOTHING
+            return None
         return self._Or(matched)
 
     def __str__(self) -> str:
-        """Render the output of the PF policy into config."""
-        if self._invert:
-            actions = {'deny', 'reject'}
-        else:
-            actions = {'accept'}
+        """Render the policy as one pcap filter expression."""
+        actions = {'deny', 'reject'} if self._invert else {'accept'}
 
         target = []
-        for (
-            unused_header,
-            unused_filter_name,
-            filter_type,
-            terms,
-            direction,
-        ) in self.pcap_policies:
-            filter_str = self._FirstMatch(terms, actions)
-            if filter_str == self._MATCH_NOTHING:
+        for pcap_filter in self.pcap_filters:
+            filter_str = self._FirstMatch(pcap_filter.terms, actions)
+            if filter_str is None:
                 continue
-            # An inet or inet6 filter only matches its own family. Directional
-            # filters only match traffic to or from this host: 'localhost' is a
-            # placeholder the caller must replace with the local addresses.
             scope = [
                 cond
                 for cond in (
-                    self._FAMILY_CONDITIONS.get(filter_type),
-                    self._DIRECTION_CONDITIONS.get(direction),
+                    self._FAMILY_CONDITIONS.get(pcap_filter.af),
+                    self._DIRECTION_CONDITIONS.get(pcap_filter.direction),
                 )
                 if cond
             ]

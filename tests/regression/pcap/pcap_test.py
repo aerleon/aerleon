@@ -87,13 +87,6 @@ term test-icmp {
 }
 """
 
-BAD_TERM_ACTION = """
-term bad-term-action {
-  protocol:: icmp
-  action:: undefined
-}
-"""
-
 GOOD_TERM_TCP = """
 term good-term-tcp {
   comment:: "Test term 1"
@@ -358,6 +351,21 @@ SOURCE_V4_AND_ALL_V6_TERM = _Term('v4-and-all-v6', 'source-address:: PROD_NETWRK
 GRE_TERM = _Term('gre', 'protocol:: gre')
 PROTOCOL_NUMBER_TERM = _Term('proto-50', 'protocol:: 50')
 
+SOURCE_V4_EXCEPT_ALL_V6_TERM = _Term(
+    'v4-except-v6', 'source-address:: PROD_NETWRK', 'source-exclude:: ANY'
+)
+
+GOOD_HEADER_BAD_OPTION = """
+header {
+  target:: pcap test-filter inet sideways
+}
+"""
+
+PROTOCOL_EXCEPT_TERM = _Term('not-tcp', 'protocol-except:: tcp')
+ICMP_TYPE_TCP_TERM = _Term('icmp-type-tcp', 'protocol:: tcp', 'icmp-type:: echo-request')
+
+HIGH_PORTS_TERM = _Term('high-ports', 'protocol:: tcp', 'destination-port:: HIGH_PORTS')
+
 SUPPORTED_TOKENS = {
     'action',
     'comment',
@@ -454,6 +462,7 @@ class PcapFilter(absltest.TestCase):
         self.naming._ParseLine('SMTP = 25/tcp', 'services')
         self.naming._ParseLine('MGMT = 10.1.0.0/24', 'networks')
         self.naming._ParseLine('HTTP = 80/tcp', 'services')
+        self.naming._ParseLine('HIGH_PORTS = 1024-65535/tcp', 'services')
 
     @capture.stdout
     def testTcp(self):
@@ -744,7 +753,7 @@ class PcapFilter(absltest.TestCase):
             self.naming,
         )
         _, terms = pol.filters[0]
-        conditions = [pcap.Term(term, 'test-filter', 'inet').Condition() for term in terms]
+        conditions = [pcap.Term(term, 'inet').Condition() for term in terms]
         # can't match in this family, matches everything, matches some packets
         self.assertEqual(conditions, [None, '', '((proto \\tcp) and (dst port 25))'])
 
@@ -758,15 +767,15 @@ class PcapFilter(absltest.TestCase):
         )
         (_, inet_terms), (_, inet6_terms) = pol.filters
         # no destination in this family; exclusion covers every destination
-        self.assertIsNone(pcap.Term(inet_terms[0], 'test-filter', 'inet').Condition())
-        self.assertIsNone(pcap.Term(inet6_terms[0], 'test-filter', 'inet6').Condition())
+        self.assertIsNone(pcap.Term(inet_terms[0], 'inet').Condition())
+        self.assertIsNone(pcap.Term(inet6_terms[0], 'inet6').Condition())
 
     def testTermStr(self):
         pol = policy.ParsePolicy(
             GOOD_HEADER_INET + ACCEPT_PROD_V6_TERM + ACCEPT_SMTP_TERM, self.naming
         )
         _, terms = pol.filters[0]
-        rendered = [str(pcap.Term(term, 'test-filter', 'inet')) for term in terms]
+        rendered = [str(pcap.Term(term, 'inet')) for term in terms]
         # a term that can't match renders nothing
         self.assertEqual(rendered, ['', '((proto \\tcp) and (dst port 25))\n'])
 
@@ -868,6 +877,27 @@ class PcapFilter(absltest.TestCase):
     def testProtocolOutsideTable(self):
         self.assertEqual(self._Render(GOOD_HEADER + GRE_TERM), '((proto 47))\n')
         self.assertEqual(self._Render(GOOD_HEADER + PROTOCOL_NUMBER_TERM), '((proto 50))\n')
+
+    def testExclusionOutsideAddressFamilyIgnored(self):
+        self.assertEqual(
+            self._Render(GOOD_HEADER_INET + SOURCE_V4_EXCEPT_ALL_V6_TERM),
+            '(ip and ((src net 10.0.0.0/8)))\n',
+        )
+
+    def testUnsupportedTargetOption(self):
+        with self.assertRaises(pcap.UnsupportedTargetOptionError):
+            self._Render(GOOD_HEADER_BAD_OPTION + GOOD_TERM_PROTO_TCP)
+
+    def testUnsupportedTermTokensRejected(self):
+        for term in (PROTOCOL_EXCEPT_TERM, ICMP_TYPE_TCP_TERM):
+            with self.subTest(term=term), self.assertRaises(aclgenerator.UnsupportedFilterError):
+                self._Render(GOOD_HEADER_INET + term)
+
+    def testPortRange(self):
+        self.assertEqual(
+            self._Render(GOOD_HEADER + HIGH_PORTS_TERM),
+            '((proto \\tcp) and (dst portrange 1024-65535))\n',
+        )
 
     def testDirectionDoesNotLeakIntoNextFilter(self):
         result = self._Render(GOOD_HEADER_IN + GOOD_TERM_PROTO_TCP + GOOD_HEADER + GOOD_TERM_ICMP)
