@@ -2,34 +2,29 @@
 
 `aclgen` generates ACL files from your policy files. It is the primary Aerleon program.
 
-## Examples
+## Flags
 
-Render every policy under `./policies` (definitions are read from `./def`) into `out/`:
+| Flag | Default | Description |
+| ---- | ------- | ----------- |
+| `--base_directory` | `./policies` | Where `aclgen` looks for policy files, searching recursively (see _[Finding policy files](#finding-policy-files)_). Relative paths in includes are resolved against this directory, also when `--policy_file` is used. |
+| `--definitions_directory` | `./def` | Where `aclgen` reads network and service definitions. Every definition file directly in this directory is loaded; subdirectories are not searched. |
+| `--output_directory` | `./` | Where `aclgen` writes the generated ACLs (see _[Output file naming](#output-file-naming)_). |
+| `--policy_file` | — | Render only this policy file instead of searching `base_directory` (see _[Finding policy files](#finding-policy-files)_). The file must be under `base_directory`. |
+| `--ignore_directories` | `DEPRECATED,def` | Comma-separated list of directory patterns. Some `pol` directories under a matching directory are skipped (see _[Finding policy files](#finding-policy-files)_). |
+| `-o`, `--[no]optimize` | `False` | Merge and collapse the addresses in each term. Without it, addresses are only sorted. |
+| `--[no]shade_check` | `false` | Log a warning when a term is completely shaded by a prior term. The policy is still rendered. |
+| `--exp_info` | `2` | Log a message for each term that expires within this many weeks. |
+| `--max_renderers` | `10` | Maximum number of processes that render policies in parallel. Not used with `--policy_file`. |
+| `--[no]debug` | `false` | Log detailed messages. |
+| `--[no]verbose` | — | Unused. Use `--debug` instead. |
+| `--[no]recursive` | — | Unused. The search under `base_directory` is always recursive. |
+| `--config_file` | — | Read options from this YAML file instead of `aerleon.yml` in the current directory. Repeat the flag to read several files; later files override earlier ones. |
 
-```bash
-aclgen --output_directory out
-```
-
-Render a single policy file into `out2/`:
-
-```bash
-aclgen --output_directory out2 --policy_file policies/site-a/pol/core.yaml
-```
-
-With a Cisco and a Juniper target in each policy, the two runs write these files:
-
-```
-out/edge-inbound.acl
-out/edge-inbound.jcl
-out/site-a/core.acl
-out/site-a/core.jcl
-out2/site-a/core.acl
-out2/site-a/core.jcl
-```
+Every flag in this table except `--config_file` can also be set in `aerleon.yml`, using its name without the dashes (and without `[no]`). See _[Config file](index.md#config-file)_.
 
 ## Finding policy files
 
-`aclgen` renders the `*.pol`, `*.yaml` and `*.yml` files found directly inside every directory named `pol` under `base_directory`. Files in subdirectories of a `pol` directory aren't rendered. `pol` directories are skipped when they sit directly inside (`def/pol`) or one level below (`def/a/pol`) a directory matching one of the glob patterns in `--ignore_directories`; deeper ones (`def/a/b/pol`) are still found. The default is `DEPRECATED,def`, and the flag takes a comma-separated list. The example above uses this project:
+`aclgen` renders the `*.pol`, `*.yaml` and `*.yml` files found directly inside every directory named `pol` under `base_directory`. Files in subdirectories of a `pol` directory aren't rendered. `pol` directories are skipped when they sit directly inside (`def/pol`) or one level below (`def/a/pol`) a directory matching one of the glob patterns in `--ignore_directories`; deeper ones (`def/a/b/pol`) are still found. The default is `DEPRECATED,def`, and the flag takes a comma-separated list. The _[Examples](#examples)_ below use this project:
 
 ```
 def/
@@ -49,45 +44,32 @@ Each output file is written to `output_directory`, then the path of the `pol` di
 !!! note
     A file given with `--policy_file` follows the same rule, so it must be under `base_directory`.
 
-## Flags
+## Examples
 
-```
-  --base_directory: The base directory to search recursively for policy files.
-                    Relative policy imports are resolved against this directory.
-                    If --policy_file is used, aclgen will not search this directory.
-    Default: './policies'
+=== "Render everything"
 
-  --config_file: A YAML file with configuration options;
-    repeat this option to specify a list of values
+    With a Cisco and a Juniper target in each policy, this renders every policy under `./policies`, reading definitions from `./def`, into `out/`:
 
-  --[no]debug: Display detailed messages.
-    Default: 'false'
+    ```bash
+    aclgen --output_directory out
+    ```
 
-  --definitions_directory: Directory containing network and service definition files.
-    Default: './def'
+    ```
+    out/edge-inbound.acl
+    out/edge-inbound.jcl
+    out/site-a/core.acl
+    out/site-a/core.jcl
+    ```
 
-  --exp_info: Print a message when a term is set to expire in that many weeks.
-    Default: '2'
-    (an integer)
+=== "Single policy file"
 
-  --ignore_directories: Don't descend into directories that look like this string.
-    Default: 'DEPRECATED,def'
-    (a comma separated list)
+    This renders only `core.yaml`, into `out2/`:
 
-  --max_renderers: Max number of rendering processes to use.
-    Default: '10'
-    (an integer)
+    ```bash
+    aclgen --output_directory out2 --policy_file policies/site-a/pol/core.yaml
+    ```
 
-  -o,--[no]optimize: Turn on optimization.
-    Default: 'False'
-
-  --output_directory: Directory to output the rendered acls.
-    Default: './'
-
-  --policy_file: Individual policy file to generate.
-
-  --[no]shade_check: Raise an error when a term is completely shaded by a prior term.
-    Default: 'false'
-```
-
-Options shared with other tools: _[Common Options](index.md#common-options)_.
+    ```
+    out2/site-a/core.acl
+    out2/site-a/core.jcl
+    ```
