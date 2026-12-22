@@ -10,7 +10,7 @@ A fourth program, _[pol2yaml](pol2yaml.md)_, converts .pol, .inc, .svc, and .net
 
 ## Configuration file
 
-`aclgen`, `aclcheck` and `pol2yaml` read default option values from `aerleon.yml` in the working directory, if that file exists. This saves repeating the same options on every command. To use a different file, pass `--config_file PATH`.
+`aclgen`, `aclcheck` and `pol2yaml` read default option values from `aerleon.yml` in the working directory, if that file exists. This saves repeating the same options on every command. To use a different configuration file, pass `--config_file PATH`.
 
 The file is flat YAML: one `key: value` per line.
 
@@ -24,31 +24,104 @@ Command-line options override the configuration file.
 
 Each tool reads only some keys. A key has the same name and meaning as the command line flag; see the *Flags* section of each tool's page.
 
-Key | _[aclgen](aclgen.md#flags)_ | _[aclcheck](aclcheck.md#flags)_ | _[pol2yaml](pol2yaml.md#flags)_
----- | :---: | :---: | :---:
-`base_directory` | ✔ | ✔ | ✔
-`definitions_directory` | ✔ | ✔ | ✔
-`output_directory` | ✔ | |
-`policy_file` | ✔ | |
-`ignore_directories` | ✔ | |
-`optimize` | ✔ | |
-`shade_check` | ✔ | |
-`exp_info` | ✔ | |
-`max_renderers` | ✔ | |
-`debug` | ✔ | |
-`verbose` | ✔ | |
-`recursive` | ✔ | |
+Key | _[aclgen](aclgen.md#flags)_ | _[aclcheck](aclcheck.md#flags)_ | _[pol2yaml](pol2yaml.md#flags)_ | *cgrep*
+---- | :---: | :---: | :---: | :---:
+`base_directory` | ✔ | ✔ | ✔ | 
+`definitions_directory` | ✔ | ✔ | ✔ | 
+`output_directory` | ✔ | | | 
+`policy_file` | ✔ | | | 
+`ignore_directories` | ✔ | | | 
+`optimize` | ✔ | | | 
+`shade_check` | ✔ | | | 
+`exp_info` | ✔ | | | 
+`max_renderers` | ✔ | | | 
+`debug` | ✔ | | | 
+`verbose` | ✔ | | | 
+`recursive` | ✔ | | | 
 
 In the config file, `ignore_directories` is a YAML list. `aclgen` accepts `verbose` and `recursive`, but they make no practical difference.
 
 !!! warning "cgrep ignores aerleon.yml"
     `cgrep` does not read `aerleon.yml`. It looks for definitions in `./def` unless you pass `-d`, even if `aerleon.yml` sets `definitions_directory`. To search the same definitions the other tools use, pass the directory explicitly: `cgrep -d ./defs …`.
 
-For example:
+### Examples
 
-```yaml
-base_directory: ./policies
-definitions_directory: ./def
-exp_info: 2
-max_renderers: 10
-```
+These examples use a project that keeps its policies in `acl/policies` and its definitions in `acl/def`, rather than the default `./policies` and `./def`. There is one policy, `edge-inbound.yaml`, that accepts TCP port 443 to `WEB_SERVERS` (`200.1.1.1`), and `site-a/core.yaml`, which accepts SSH from `INTERNAL`. Each has a Cisco and a Juniper target. Every command runs from the top of the project.
+
+=== "Project settings"
+
+    This `aerleon.yml` tells the tools where the project's files are, and sends `aclgen` output to `out/`:
+
+    ```yaml
+    base_directory: ./acl/policies
+    definitions_directory: ./acl/def
+    output_directory: ./out
+    ```
+
+    `aclgen` now needs no flags:
+
+    ```bash
+    aclgen
+    ```
+
+    ```
+    out/edge-inbound.acl
+    out/edge-inbound.jcl
+    out/site-a/core.acl
+    out/site-a/core.jcl
+    ```
+
+=== "Overriding one setting"
+
+    With the same `aerleon.yml`, a flag on the command line replaces that one setting. The other settings still come from the file. This writes to `staging/` instead of `out/`:
+
+    ```bash
+    aclgen --output_directory staging
+    ```
+
+    ```
+    staging/edge-inbound.acl
+    staging/edge-inbound.jcl
+    staging/site-a/core.acl
+    staging/site-a/core.jcl
+    ```
+
+=== "Layered files"
+
+    `aclgen` accepts `--config_file` more than once. Later files override earlier ones, key by key. This `ci.yml` changes only the output directory and turns on `optimize`:
+
+    ```yaml
+    output_directory: ./build
+    optimize: true
+    ```
+
+    List `aerleon.yml` first, then `ci.yml`:
+
+    ```bash
+    aclgen --config_file aerleon.yml --config_file ci.yml
+    ```
+
+    ```
+    build/edge-inbound.acl
+    build/edge-inbound.jcl
+    build/site-a/core.acl
+    build/site-a/core.jcl
+    ```
+
+    `--config_file` replaces `./aerleon.yml` rather than adding to it. With `--config_file ci.yml` alone, `aclgen` falls back to the default `./def` and fails, because that directory doesn't exist.
+
+=== "Shared with aclcheck"
+
+    `aclcheck` reads `base_directory` and `definitions_directory` from the same `aerleon.yml`, so it finds `WEB_SERVERS` in `acl/def` without `--definitions_directory`:
+
+    ```bash
+    aclcheck --policy-file acl/policies/pol/edge-inbound.yaml --destination 200.1.1.1 --protocol tcp --dport 443
+    ```
+
+    ```
+      filter: edge-inbound
+              term: allow-web
+                    accept
+    ```
+
+    Without `aerleon.yml`, `aclcheck` looks for definitions in `./def` and fails.
