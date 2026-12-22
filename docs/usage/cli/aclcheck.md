@@ -20,7 +20,7 @@ aclcheck --policy-file ./policies/pol/sample_cisco_lab_yaml.yaml --source 192.16
 
 The output shows the terms in the policy that match the specified traffic and the action (for example `accept`, `deny`, `next`) taken by those terms.
 
-A term marked "possible match" might apply but can't be confirmed from the arguments given. The bracketed list gives the reasons: here `tcp-est` means the term only accepts established TCP traffic (replies), and a bare packet check can't tell whether the packet belongs to an established connection. The other reasons are `source-ip` or `destination-ip` (only part of the given network matched the term), `first-frag`, `frag-offset`, `packet-length` and `est`. A term with no reasons is a definite match.
+A term marked "possible match" might apply but can't be confirmed from the arguments given. The bracketed list gives the reasons: here `tcp-est` means the term only accepts established TCP traffic (replies), and without `--tcp-flags` the check can't tell whether the packet belongs to an established connection. The other reasons are `source-ip` or `destination-ip` (only part of the given network matched the term), `first-frag`, `frag-offset`, `packet-length` and `est`. A term with no reasons is a definite match.
 
 ## Flags
 
@@ -29,6 +29,7 @@ usage: aclcheck [-h] -p POL [--definitions-directory DEFINITIONS_DIRECTORY]
                 [--base-directory BASE_DIRECTORY] [--config-file CONFIG_FILE] [-d DESTINATION_IP]
                 [-s SOURCE_IP] [--proto PROTOCOL] [--dport DESTINATION_PORT] [--sport SOURCE_PORT]
                 [--source-zone SOURCE_ZONE] [--destination-zone DESTINATION_ZONE]
+                [--icmp-type ICMP_TYPE] [--icmp-code ICMP_CODE] [--tcp-flags TCP_FLAGS]
 
 Check where hosts, ports and protocols match in a NAC policy.
 
@@ -56,7 +57,15 @@ options:
                         Source security/zone identifier. When provided, `AclCheck` will only match terms that either have no `source-zone` constraint or explicitly match this zone. Use the exact zone name as used in your policy (case-sensitive).
   --destination-zone, --destination_zone DESTINATION_ZONE
                         Destination security/zone identifier. When provided, `AclCheck` will only match terms that either have no `destination-zone` constraint or explicitly match this zone. Use the exact zone name as used in your policy (case-sensitive).
+  --icmp-type, --icmp_type ICMP_TYPE
+                        ICMP type of the packet, e.g. echo-request. When provided, `AclCheck` will skip terms whose `icmp-type` does not include it.
+  --icmp-code, --icmp_code ICMP_CODE
+                        ICMP code of the packet. When provided, `AclCheck` will skip terms whose `icmp-code` does not include it.
+  --tcp-flags, --tcp_flags TCP_FLAGS
+                        Comma-separated TCP flags set on the packet, e.g. syn,ack. When provided, `AclCheck` will skip terms whose flag options (syn, ack, rst, fin, psh, urg, initial, tcp-initial) the packet does not satisfy.
 ```
+
+Without `--icmp-type`, `icmp-type` is not evaluated and a term matches whatever its `icmp-type`. With `--tcp-flags`, a flag option (`syn`, `ack`, `rst`, `fin`, `psh`, `urg`) requires that flag to be set; `initial` and `tcp-initial` require `syn` set with `ack`, `rst` and `fin` clear; and `tcp-established` (and `established` for a TCP packet) require `ack` set, or `rst` set with `syn`, `fin` and `ack` clear. Without `--tcp-flags`, these options are not evaluated and `tcp-established` is reported as a possible match.
 
 Options shared with other tools: _[Common Options](index.md#common-options)_.
 

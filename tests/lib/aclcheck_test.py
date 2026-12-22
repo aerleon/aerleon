@@ -78,6 +78,51 @@ term default-term {
 }
 """
 
+NON_FLOW_POLICY_TEST = """
+header {
+  comment:: "ip-options and ttl test acl"
+  target:: juniper test-filter
+}
+term drop-low-ttl {
+  ttl:: 5
+  action:: deny
+}
+term drop-ip-options {
+  protocol:: tcp
+  option:: ip-options
+  action:: deny
+}
+term allow-ssh {
+  destination-address:: NET10
+  protocol:: tcp
+  destination-port:: SSH
+  action:: accept
+}
+term default-term {
+  action:: deny
+}
+"""
+
+HOP_LIMIT_POLICY_TEST = """
+header {
+  comment:: "hop-limit test acl"
+  target:: juniper test-filter inet6
+}
+term drop-low-hop-limit {
+  hop-limit:: 1-5
+  action:: deny
+}
+term allow-ssh {
+  destination-address:: NET6
+  protocol:: tcp
+  destination-port:: SSH
+  action:: accept
+}
+term default-term {
+  action:: deny
+}
+"""
+
 PARTIAL_POLICY_TEST: Final[str] = """
 header {
   comment:: "partial supernet/subnet test acl"
@@ -355,6 +400,193 @@ class AclCheckTest(absltest.TestCase):
         self.assertLen(matches, 1)
         self.assertEqual(matches[0].term, 'term-small')
         self.assertEmpty(matches[0].possibles)
+
+    def test_ip_options_and_ttl_are_possible_matches(self) -> None:
+        pol = policy.ParsePolicy(NON_FLOW_POLICY_TEST, self.defs)
+        check = aclcheck.AclCheck(
+            pol, src='172.16.1.1', dst='10.1.1.1', sport='1025', dport='22', proto='tcp'
+        )
+        matches = check.Matches()
+        self.assertLen(matches, 3)
+        self.assertEqual(matches[0].term, 'drop-low-ttl')
+        self.assertEqual(matches[0].possibles, ['ttl'])
+        self.assertEqual(matches[1].term, 'drop-ip-options')
+        self.assertEqual(matches[1].possibles, ['ip-opts'])
+        self.assertEqual(matches[2].term, 'allow-ssh')
+        self.assertEmpty(matches[2].possibles)
+        # the flow must reach the allow term, not stop at the ttl/ip-options denies
+        self.assertEqual([m.term for m in check.ExactMatches()], ['allow-ssh'])
+        self.assertEqual([m.term for m in check.ActionMatch('accept')], ['allow-ssh'])
+        self.assertEmpty(check.ActionMatch('deny'))
+
+    def test_hop_limit_is_possible_match(self) -> None:
+        self.defs.ParseNetworkList(['NET6 = 2001:db8::/32'])
+        pol = policy.ParsePolicy(HOP_LIMIT_POLICY_TEST, self.defs)
+        check = aclcheck.AclCheck(
+            pol, src='2001:db8:1::1', dst='2001:db8:2::1', sport='1025', dport='22', proto='tcp'
+        )
+        matches = check.Matches()
+        self.assertLen(matches, 2)
+        self.assertEqual(matches[0].term, 'drop-low-hop-limit')
+        self.assertEqual(matches[0].possibles, ['hop-limit'])
+        self.assertEqual(matches[1].term, 'allow-ssh')
+        self.assertEmpty(matches[1].possibles)
+        self.assertEqual([m.term for m in check.ExactMatches()], ['allow-ssh'])
+
+
+PACKET_CONDITIONS_POLICY_TEST: Final[str] = """
+header {
+  comment:: "icmp and tcp flag option test acl"
+  target:: juniper test-filter
+}
+term drop-redirect {
+  protocol:: icmp
+  icmp-type:: redirect
+  action:: deny
+}
+term drop-port-unreachable {
+  protocol:: icmp
+  icmp-type:: unreachable
+  icmp-code:: 3
+  action:: deny
+}
+term allow-icmp {
+  protocol:: icmp
+  action:: accept
+}
+term allow-ssh-syn {
+  protocol:: tcp
+  destination-port:: SSH
+  option:: syn
+  action:: accept
+}
+term allow-http-initial {
+  protocol:: tcp
+  destination-port:: HTTP
+  option:: tcp-initial
+  action:: accept
+}
+term allow-dns-established {
+  protocol:: tcp udp
+  destination-port:: DNS
+  option:: established
+  action:: accept
+}
+term allow-tcp-established {
+  protocol:: tcp
+  option:: tcp-established
+  action:: accept
+}
+term default-term {
+  action:: deny
+}
+"""
+
+
+class PacketConditionsTest(absltest.TestCase):
+    """icmp_type, icmp_code and tcp_flags evaluate the conditions they describe when given."""
+
+    def setUp(self):
+        super().setUp()
+        self.defs = naming.Naming(None)
+        self.defs.ParseServiceList(['SSH = 22/tcp', 'HTTP = 80/tcp', 'DNS = 53/tcp 53/udp'])
+        self.defs.ParseNetworkList(['NET10 = 10.0.0.0/8'])
+        self.pol = policy.ParsePolicy(PACKET_CONDITIONS_POLICY_TEST, self.defs)
+
+    def terms(self, **kwargs) -> list[tuple[str, list[str]]]:
+        check = aclcheck.AclCheck(self.pol, src="10.1.1.1", dst="10.2.2.2", **kwargs)
+        return [(m.term, m.possibles) for m in check.Matches()]
+
+    def test_conditions_are_not_evaluated_by_default(self):
+        self.assertEqual(self.terms(proto="icmp"), [("drop-redirect", [])])
+        self.assertEqual(self.terms(proto="tcp", dport="22"), [("allow-ssh-syn", [])])
+        self.assertEqual(
+            self.terms(proto="tcp", dport="443"),
+            [("allow-tcp-established", ["tcp-est"]), ("default-term", [])],
+        )
+
+    def test_icmp_type_selects_the_matching_terms(self):
+        self.assertEqual(self.terms(proto="icmp", icmp_type="redirect"), [("drop-redirect", [])])
+        self.assertEqual(self.terms(proto="icmp", icmp_type="echo-request"), [("allow-icmp", [])])
+
+    def test_icmp_code_selects_the_matching_terms(self):
+        self.assertEqual(
+            self.terms(proto="icmp", icmp_type="unreachable", icmp_code=3),
+            [("drop-port-unreachable", [])],
+        )
+        self.assertEqual(
+            self.terms(proto="icmp", icmp_type="unreachable", icmp_code=1), [("allow-icmp", [])]
+        )
+
+    def test_flag_option_requires_the_flag(self):
+        self.assertEqual(
+            self.terms(proto="tcp", dport="22", tcp_flags={"syn", "psh"}),
+            [("allow-ssh-syn", [])],
+        )
+        self.assertEqual(
+            self.terms(proto="tcp", dport="22", tcp_flags={"ack"}),
+            [("allow-tcp-established", [])],
+        )
+
+    def test_initial_requires_syn_without_ack_rst_fin(self):
+        for flags in ({"syn"}, {"syn", "psh"}, {"SYN"}):
+            self.assertEqual(
+                self.terms(proto="tcp", dport="80", tcp_flags=flags), [("allow-http-initial", [])]
+            )
+        for flags in ({"syn", "ack"}, {"syn", "rst"}, {"syn", "fin"}, {"ack"}, set()):
+            matched = [t for t, _ in self.terms(proto="tcp", dport="80", tcp_flags=flags)]
+            self.assertNotIn("allow-http-initial", matched)
+
+    def test_tcp_established_requires_ack_or_a_bare_rst(self):
+        established = (
+            {"ack"},
+            {"syn", "ack"},
+            {"psh", "ack"},
+            {"rst"},
+            {"rst", "psh"},
+            {"rst", "ack"},
+        )
+        for flags in established:
+            self.assertEqual(
+                self.terms(proto="tcp", dport="443", tcp_flags=flags),
+                [("allow-tcp-established", [])],
+                flags,
+            )
+        for flags in ({"syn"}, {"fin"}, {"psh"}, {"syn", "rst"}, {"rst", "fin"}, set()):
+            terms = self.terms(proto="tcp", dport="443", tcp_flags=flags)
+            self.assertEqual(terms, [("default-term", [])], flags)
+
+    def test_established_is_evaluated_for_tcp_and_possible_otherwise(self):
+        self.assertEqual(
+            self.terms(proto="tcp", dport="53", tcp_flags={"ack"}),
+            [("allow-dns-established", [])],
+        )
+        self.assertEqual(
+            self.terms(proto="tcp", dport="53", tcp_flags={"syn"}), [("default-term", [])]
+        )
+        self.assertEqual(
+            self.terms(proto="tcp", dport="53"),
+            [
+                ("allow-dns-established", ["est"]),
+                ("allow-tcp-established", ["tcp-est"]),
+                ("default-term", []),
+            ],
+        )
+        # no flags for a udp packet, so established stays a possible match
+        self.assertEqual(
+            self.terms(proto="udp", dport="53"),
+            [("allow-dns-established", ["est"]), ("default-term", [])],
+        )
+
+    def test_tcp_flags_ignored_for_non_tcp_packet(self):
+        self.assertEqual(
+            self.terms(proto="udp", dport="53", tcp_flags={"syn"}),
+            [("allow-dns-established", ["est"]), ("default-term", [])],
+        )
+
+    def test_unknown_tcp_flag_is_rejected(self):
+        with self.assertRaises(aclcheck.TcpFlagsError):
+            self.terms(proto="tcp", tcp_flags={"syn", "bogus"})
 
 
 @pytest.mark.parametrize(
