@@ -46,7 +46,22 @@ In the config file, `ignore_directories` is a YAML list. `aclgen` accepts `verbo
 
 ### Examples
 
-These examples use a project that keeps its policies in `acl/policies` and its definitions in `acl/def`, rather than the default `./policies` and `./def`. There is one policy, `edge-inbound.yaml`, that accepts TCP port 443 to `WEB_SERVERS` (`200.1.1.1`), and `site-a/core.yaml`, which accepts SSH from `INTERNAL`. Each has a Cisco and a Juniper target. Every command runs from the top of the project.
+These examples use a project that keeps its policies and definitions under `acl/`, rather than in the default `./policies` and `./def`. Every command runs from the top of the project:
+
+```text
+.
+├── aerleon.yml
+├── ci.yml
+└── acl
+    ├── def
+    │   └── naming.yaml
+    └── policies
+        ├── pol
+        │   └── edge-inbound.yaml
+        └── site-a
+            └── pol
+                └── core.yaml
+```
 
 === "Project settings"
 
@@ -112,7 +127,7 @@ These examples use a project that keeps its policies in `acl/policies` and its d
 
 === "Shared with aclcheck"
 
-    `aclcheck` reads `base_directory` and `definitions_directory` from the same `aerleon.yml`, so it finds `WEB_SERVERS` in `acl/def` without `--definitions_directory`:
+    `aclcheck` reads `base_directory` and `definitions_directory` from the same `aerleon.yml`, so it finds the definitions in `acl/def` without `--definitions_directory`. This checks HTTPS traffic to a web server at `200.1.1.1`:
 
     ```bash
     aclcheck --policy-file acl/policies/pol/edge-inbound.yaml --destination 200.1.1.1 --protocol tcp --dport 443
