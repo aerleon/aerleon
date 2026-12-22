@@ -280,8 +280,15 @@ class Term(aclgenerator.Term):
             for addr in addrs
         )
 
-    def _GenerateProtoStatement(self, protocols: list[str]) -> str:
-        return Term.JoinConditionals([self._PROTO_TABLE[p] for p in protocols], 'or')
+    def _GenerateProtoStatement(self, protocols: list[str | int]) -> str:
+        # libpcap's "proto N" matches both IPv4 and IPv6 packets
+        return Term.JoinConditionals(
+            [
+                self._PROTO_TABLE.get(str(p)) or f'proto {self.PROTO_MAP.get(str(p), p)}'
+                for p in protocols
+            ],
+            'or',
+        )
 
     def _GeneratePortStatement(self, ports: list[tuple[int, int]], direction: str) -> str:
         conditions = []

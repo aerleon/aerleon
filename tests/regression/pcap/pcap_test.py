@@ -355,6 +355,9 @@ ESTABLISHED_ICMP_TERM = _Term('est-icmp', 'protocol:: icmp', 'option:: establish
 ESTABLISHED_NO_PROTOCOL_TERM = _Term('est-any', 'option:: established')
 SOURCE_V4_AND_ALL_V6_TERM = _Term('v4-and-all-v6', 'source-address:: PROD_NETWRK ANY')
 
+GRE_TERM = _Term('gre', 'protocol:: gre')
+PROTOCOL_NUMBER_TERM = _Term('proto-50', 'protocol:: 50')
+
 SUPPORTED_TOKENS = {
     'action',
     'comment',
@@ -860,6 +863,11 @@ class PcapFilter(absltest.TestCase):
         self.assertEqual(
             self._Render(GOOD_HEADER_INET6 + DEFAULT_DENY_TERM, invert=True), '(ip6)\n'
         )
+
+    # H: protocols missing from the pcap table raised KeyError.
+    def testProtocolOutsideTable(self):
+        self.assertEqual(self._Render(GOOD_HEADER + GRE_TERM), '((proto 47))\n')
+        self.assertEqual(self._Render(GOOD_HEADER + PROTOCOL_NUMBER_TERM), '((proto 50))\n')
 
     def testDirectionDoesNotLeakIntoNextFilter(self):
         result = self._Render(GOOD_HEADER_IN + GOOD_TERM_PROTO_TCP + GOOD_HEADER + GOOD_TERM_ICMP)
