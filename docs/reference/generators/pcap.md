@@ -15,8 +15,8 @@ targets:
 | `inet` | IPv4 only. | |
 | `inet6` | IPv6 only. | |
 | `mixed` | IPv4 and IPv6. | Default. |
-| `in` | Only match traffic to this host. | Adds `dst net localhost`. Replace `localhost` with the host's real addresses before use; `tcpdump` rejects the filter until you do. |
-| `out` | Only match traffic from this host. | Adds `src net localhost`. Replace as above. |
+| `in` | Only match traffic to this host. | Wraps the whole filter in `dst net localhost and (...)`, so terms without conditions match inbound traffic only. Replace `localhost` with the host's real addresses before use; `tcpdump` rejects the filter until you do. |
+| `out` | Only match traffic from this host. | Wraps the whole filter in `src net localhost and (...)`. Replace as above. |
 
 Several headers are joined with `or`.
 
@@ -87,8 +87,28 @@ Each policy file renders to `-accept.pcap` and `-deny.pcap` files, so `sample.ya
     not ((src net 10.0.0.0/24 or src net 192.168.10.0/24) and (proto \tcp) and (dst port 22))
     ```
 
-## Known Issues
+=== "Inbound with a catch-all term"
 
-!!! bug "Known issues"
-    * **Excluding all of IPv6 drops the address match.** A term with `source-exclude` set to `::/0` renders with no source condition, so it matches every source instead of none.
-    * **An exclusion without an address matches only the excluded range.** A term with `source-exclude` but no `source-address` renders `(src net <excluded>)` instead of `not (src net <excluded>)`. The same applies to `destination-exclude`.
+    With `in`, the direction applies to every term, including a catch-all term that has no conditions of its own.
+
+    ```yaml title="inbound.yaml"
+    filters:
+      - header:
+          targets:
+            pcap: host-inbound inet in
+        terms:
+          - name: deny-telnet
+            protocol: tcp
+            destination-port: TELNET
+            action: deny
+          - name: allow-all
+            action: accept
+    ```
+
+    ```text title="inbound-accept.pcap"
+    (dst net localhost and not ((proto \tcp) and (dst port 23)))
+    ```
+
+    ```text title="inbound-deny.pcap"
+    (dst net localhost and ((proto \tcp) and (dst port 23)))
+    ```
