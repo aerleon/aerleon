@@ -559,7 +559,7 @@ class CgrepTest(absltest.TestCase):
         ):
             with self.subTest(args=args):
                 self.assert_error(
-                    ['-d', tempdir.name, *args], 'network token EMPTY has no addresses'
+                    ['-d', tempdir.name, *args], 'network token EMPTY has no IP addresses'
                 )
 
     def test_port_not_found(self):

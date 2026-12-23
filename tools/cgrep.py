@@ -337,7 +337,7 @@ def _lookup_message(error: Exception) -> str:
     if isinstance(error, naming.UndefinedAddressError):
         return f'network token {str(error).split()[-1]} is not defined'
     if isinstance(error, naming.EmptyDefinitionError):
-        return f'network token {str(error).split()[-1]} has no addresses'
+        return f'network token {str(error).split()[-1]} has no IP addresses'
     if isinstance(error, naming.UndefinedPortError):
         return f'{str(error).split()[0]} is not in any service token'
     return str(error)
