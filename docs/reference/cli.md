@@ -139,7 +139,8 @@ c[apirca]grep
 
 options:
   -h, --help            show this help message and exit
-  -d DEFS, --def DEFS   Network Definitions directory location.
+  -d DEFS, --def DEFS, --definitions_directory DEFS
+                        Network Definitions directory location.
   -c OBJ OBJ, --cmp OBJ OBJ
                         Compare the two given network definition tokens
   -g IP IP, --gmp IP IP

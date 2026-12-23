@@ -40,7 +40,6 @@ Examples:
 """
 
 import argparse
-import logging
 import pprint
 import sys
 import typing
@@ -63,6 +62,10 @@ class TokenComparison(typing.NamedTuple):
     diff: list[tuple[str, str]]
     first_in_second: bool
     second_in_first: bool
+
+
+class PortError(ValueError):
+    """The port to look up is not a single port number."""
 
 
 def is_valid_ip(arg):
@@ -179,109 +182,151 @@ def cli_options():
 def main(argv: list[str] | None = None) -> int:
     """Runs the lookup selected by the arguments and prints its result.
 
+    Results go to stdout and error messages to stderr.
+
     Args:
       argv: the command line arguments without the program name, or None to use
             sys.argv
 
     Returns:
-      The exit code.
+      The exit code: 0, or 1 if a lookup failed.
+
+    Raises:
+      SystemExit: with code 2 if the arguments are invalid, or 0 after --help
     """
-    logging.basicConfig(level=logging.INFO)
     parser = cli_options()
     options = parser.parse_args(argv)
-    db = naming.Naming(options.defs)
-    p = pprint.PrettyPrinter(indent=1, depth=4, width=1).pprint
-
-    # if -i and any other option:
-    if options.ip and any([options.gmp, options.cmp, options.obj, options.svc, options.port]):
-        logging.info('You can only use -i with -t or by itself')
-
-    # if -i and -t
-    elif options.token and options.ip:
-        try:
-            db.GetNet(options.token)
-        except naming.UndefinedAddressError:
-            logging.info("Network group '%s' is not defined!", options.token)
-        else:
-            for result in compare_ip_token(db, options.ip, options.token):
-                logging.info(result)
-
-    # if -t, but not -i; invalid!
-    elif options.token and not options.ip:
-        logging.info('You must specify an IP Address with -i [addr]')
-
-    # if -i
-    elif options.ip:
-        for ip in options.ip:
-            logging.info('Results for IP: %s', ip)
-            # iterate and print the tokens we found.
-            for name, networks in get_ip_parents(db, ip):
-                # print the group name [0], and the networks it was in [1]
-                logging.info('%s  %s', name, networks)
-
-    elif options.gmp:
-        first_ip, second_ip = options.gmp
-        common, diff1, diff2 = group_diff(db, first_ip, second_ip)
-        print_diff(first_ip, common, diff1, diff2)
-        logging.info('')
-        print_diff(second_ip, common, diff2, diff1)
-
-    # if -c
-    elif options.cmp:
-        first, second = options.cmp
-        comparison = compare_tokens(db, first, second)
-        logging.info('Union of %s and %s:', first, second)
-        for addr in comparison.union:
-            logging.info(' %s', addr)
-        logging.info('')
-        logging.info('Diff of %s and %s:', first, second)
-        for marker, addr in comparison.diff:
-            logging.info('%s%s', marker, addr)
-        logging.info('')
-        if comparison.first_in_second:
-            logging.info('%s fully encapsulates %s', second, first)
-        else:
-            logging.info('%s does _not_ fully encapsulate %s', second, first)
-        # check the other way around.
-        if comparison.second_in_first:
-            logging.info('%s fully encapsulates %s', first, second)
-        else:
-            logging.info('%s does _not_ fully encapsulate %s', first, second)
-
-    # if -o
-    elif options.obj:
-        for obj in options.obj:
-            try:
-                ips = db.GetNet(obj)
-            except naming.UndefinedAddressError:
-                logging.info('%s is an invalid object', obj)
-            else:
-                logging.info(f"{obj}:")
-                # convert list of ip objects to strings and sort them
-                p([str(x) for x in nacaddr.SortAddrList(ips)])
-
-    # if -s
-    elif options.svc:
-        try:
-            results = get_ports(db, options.svc)
-        except naming.UndefinedServiceError:
-            logging.info('%s contains an invalid service object', str(options.svc))
-        else:
-            for svc, ports in results:
-                logging.info(f"{svc}:")
-                p(ports)
-
-    # if -p
-    elif options.port:
-        port, protocol, result = get_services(db, *options.port)
-        logging.info('%s/%s:', port, protocol)
-        p(result)
-
+    other_modes = [options.cmp, options.gmp, options.obj, options.svc, options.port]
+    if options.ip and any(other_modes):
+        parser.error('-i/--ip can only be combined with -t/--token')
+    if options.token and not options.ip:
+        parser.error('-t/--token needs -i/--ip')
     # if nothing is passed
-    else:
+    if not options.ip and not any(other_modes):
         parser.print_help()
-    logging.info('')
-    return 0
+        return 0
+
+    try:
+        db = naming.Naming(options.defs)
+    except FileNotFoundError:
+        _print_error(f'definitions directory {options.defs} not found')
+        return 1
+    p = pprint.PrettyPrinter(indent=1, depth=4, width=1).pprint
+    exit_code = 0
+
+    try:
+        # if -i and -t
+        if options.token:
+            # fail on an undefined or empty token
+            db.GetNet(options.token)
+            for result in compare_ip_token(db, options.ip, options.token):
+                print(result)
+
+        # if -i
+        elif options.ip:
+            for ip in options.ip:
+                print(f'Results for IP: {ip}')
+                # iterate and print the tokens we found.
+                for name, networks in get_ip_parents(db, ip):
+                    # print the group name [0], and the networks it was in [1]
+                    print(f'{name}  {networks}')
+
+        elif options.gmp:
+            first_ip, second_ip = options.gmp
+            common, diff1, diff2 = group_diff(db, first_ip, second_ip)
+            print_diff(first_ip, common, diff1, diff2)
+            print()
+            print_diff(second_ip, common, diff2, diff1)
+
+        # if -c
+        elif options.cmp:
+            first, second = options.cmp
+            comparison = compare_tokens(db, first, second)
+            print(f'Union of {first} and {second}:')
+            for addr in comparison.union:
+                print(f' {addr}')
+            print()
+            print(f'Diff of {first} and {second}:')
+            for marker, addr in comparison.diff:
+                print(f'{marker}{addr}')
+            print()
+            if comparison.first_in_second:
+                print(f'{second} fully encapsulates {first}')
+            else:
+                print(f'{second} does _not_ fully encapsulate {first}')
+            # check the other way around.
+            if comparison.second_in_first:
+                print(f'{first} fully encapsulates {second}')
+            else:
+                print(f'{first} does _not_ fully encapsulate {second}')
+
+        # if -o
+        elif options.obj:
+            for obj in options.obj:
+                try:
+                    ips = db.GetNet(obj)
+                except (naming.UndefinedAddressError, naming.EmptyDefinitionError) as e:
+                    # report it, and carry on with the other tokens
+                    _print_error(_lookup_message(e))
+                    exit_code = 1
+                else:
+                    print(f'{obj}:')
+                    # convert list of ip objects to strings and sort them
+                    p([str(x) for x in nacaddr.SortAddrList(ips)])
+
+        # if -s
+        elif options.svc:
+            for service in options.svc:
+                try:
+                    results = get_ports(db, [service])
+                except naming.UndefinedServiceError:
+                    _print_error(f'service token {service} is not defined')
+                    exit_code = 1
+                else:
+                    for svc, ports in results:
+                        print(f'{svc}:')
+                        p(ports)
+
+        # if -p
+        else:
+            port, protocol, result = get_services(db, *options.port)
+            print(f'{port}/{protocol}:')
+            p(result)
+    except (
+        naming.UndefinedAddressError,
+        naming.EmptyDefinitionError,
+        naming.UndefinedPortError,
+        PortError,
+    ) as e:
+        _print_error(_lookup_message(e))
+        return 1
+    return exit_code
+
+
+def _print_error(message: str):
+    """Prints an error message to stderr, in the style of argparse."""
+    print(f'cgrep: {message}', file=sys.stderr)
+
+
+def _lookup_message(error: Exception) -> str:
+    """Words the error message for a failed lookup.
+
+    Args:
+      error: a PortError, or an UndefinedAddressError, EmptyDefinitionError or
+             UndefinedPortError from naming
+
+    Returns:
+      The message to show the user
+    """
+    # naming ends its token messages with the token, and starts its port
+    # message with the port/protocol pair
+    if isinstance(error, naming.UndefinedAddressError):
+        return f'network token {str(error).split()[-1]} is not defined'
+    if isinstance(error, naming.EmptyDefinitionError):
+        return f'network token {str(error).split()[-1]} has no addresses'
+    if isinstance(error, naming.UndefinedPortError):
+        return f'{str(error).split()[0]} is not in any service token'
+    return str(error)
 
 
 def _covered(addr, nets):
@@ -321,10 +366,10 @@ def print_diff(ip, common, diff1, diff2):
       diff1: the tokens which include 'ip' but not the other IP
       diff2: the tokens which include the other IP but not 'ip'
     """
-    logging.info('IP: %s', ip)
+    print(f'IP: {ip}')
     for marker, names in (('  ', common), ('+ ', diff1), ('- ', diff2)):
         for name in names:
-            logging.info('%s%s', marker, name)
+            print(f'{marker}{name}')
 
 
 def group_diff(db, first_ip: str, second_ip: str) -> tuple[list[str], list[str], list[str]]:
@@ -503,10 +548,19 @@ def get_services(db, port: str, protocol: str) -> tuple[str, str, list[str]]:
 
     Returns:
       (port, protocol, names of the services containing this pair)
+
+    Raises:
+      PortError: if port is not a number from 0 to 65535
+      naming.UndefinedPortError: if no service contains the pair
     """
     # swap values if they were passed in wrong order
     if port.isalpha() and protocol.isdigit():
         port, protocol = protocol, port
+    if not (port.isascii() and port.isdigit() and int(port) <= 65535):
+        raise PortError(f'PORT must be a single port number from 0 to 65535, got {port}')
+    # naming would ignore everything after a slash and match what's before it
+    if '/' in protocol:
+        raise naming.UndefinedPortError(f'{port}/{protocol} is not found in any service tokens')
     return port, protocol, db.GetPortParents(port, protocol)
 
 

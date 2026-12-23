@@ -102,19 +102,30 @@ class CgrepTest(absltest.TestCase):
         pathlib.Path(self.defs, 'services.yaml').write_text(SERVICES)
 
     def run_cgrep(self, *args: str) -> tuple[list[str], int]:
-        """Runs cgrep against the fixture.
+        """Runs cgrep against the fixture, leaving its stderr in self.stderr.
 
         Returns:
-          The result lines (log messages, then stdout) and the exit code.
+          The stdout lines and the exit code.
         """
         stdout = io.StringIO()
-        with self.assertLogs(level='INFO') as logs, contextlib.redirect_stdout(stdout):
-            exit_code = cgrep.main(['-d', self.defs, *args])
-        messages = [record.getMessage() for record in logs.records]
-        if messages and messages[-1] == '':
-            messages.pop()
-        lines = [line for message in messages for line in message.split('\n')]
-        return lines + stdout.getvalue().splitlines(), exit_code
+        stderr = io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            try:
+                exit_code = cgrep.main(['-d', self.defs, *args])
+            except SystemExit as e:
+                exit_code = e.code
+        self.stderr = stderr.getvalue()
+        return stdout.getvalue().splitlines(), exit_code
+
+    def assert_error(self, args: list[str], message: str):
+        """Asserts that a run prints only a lookup error and exits 1."""
+        self.assertEqual(self.run_cgrep(*args), ([], 1))
+        self.assertEqual(self.stderr, f'cgrep: {message}\n')
+
+    def assert_usage_error(self, args: list[str], message: str):
+        """Asserts that argparse rejects the arguments."""
+        self.assertEqual(self.run_cgrep(*args), ([], 2))
+        self.assertEndsWith(self.stderr, f'error: {message}\n')
 
     # Lookups, called directly.
 
@@ -224,9 +235,6 @@ class CgrepTest(absltest.TestCase):
             self.run_cgrep('-p', '443', 'tcp'),
             (['443/tcp:', "['ALT_HTTPS',", " 'HTTPS',", " 'WEB']"], 0),
         )
-
-    def test_obj_undefined(self):
-        self.assertEqual(self.run_cgrep('-o', 'NOPE'), (['NOPE is an invalid object'], 0))
 
     # Known bugs: each test states the correct behaviour.
 
@@ -377,14 +385,145 @@ class CgrepTest(absltest.TestCase):
             ],
         )
 
-    def test_print_diff_one_message_per_line(self):
-        with self.assertLogs(level='INFO') as logs:
+    def test_print_diff_one_line_per_token(self):
+        with contextlib.redirect_stdout(io.StringIO()) as stdout:
             cgrep.print_diff('10.0.0.5', ['A', 'B'], ['C', 'D'], ['E', 'F'])
 
+        self.assertEqual(stdout.getvalue(), 'IP: 10.0.0.5\n  A\n  B\n+ C\n+ D\n- E\n- F\n')
+
+    # Output streams.
+
+    def test_results_on_stdout(self):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            exit_code = cgrep.main(['-d', self.defs, '-o', 'MGMT'])
+
+        self.assertEqual(stdout.getvalue(), "MGMT:\n['10.0.0.0/24',\n '192.168.10.0/24']\n")
+        self.assertEqual(stderr.getvalue(), '')
+        self.assertEqual(exit_code, 0)
+
+    def test_no_match_exit_zero(self):
+        self.assertEqual(self.run_cgrep('-i', '203.0.113.1'), (['Results for IP: 203.0.113.1'], 0))
+        self.assertEqual(self.stderr, '')
+
+    def test_no_args_prints_help(self):
+        # from a directory with no ./def, so no definitions can be loaded
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with contextlib.chdir(self.defs):
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                exit_code = cgrep.main([])
+
+        self.assertStartsWith(stdout.getvalue(), 'usage: ')
+        self.assertEqual(stderr.getvalue(), '')
+        self.assertEqual(exit_code, 0)
+
+    # Lookup errors.
+
+    def test_cmp_undefined(self):
+        for tokens in (['NOPE', 'MGMT'], ['MGMT', 'NOPE']):
+            with self.subTest(tokens=tokens):
+                self.assert_error(['-c', *tokens], 'network token NOPE is not defined')
+
+    def test_obj_undefined(self):
+        self.assert_error(['-o', 'NOPE'], 'network token NOPE is not defined')
+
+    def test_obj_partial_undefined(self):
+        lines, exit_code = self.run_cgrep('-o', 'NOPE', 'MGMT', 'NADA')
+
+        self.assertEqual(lines, ['MGMT:', "['10.0.0.0/24',", " '192.168.10.0/24']"])
         self.assertEqual(
-            [record.getMessage() for record in logs.records],
-            ['IP: 10.0.0.5', '  A', '  B', '+ C', '+ D', '- E', '- F'],
+            self.stderr,
+            'cgrep: network token NOPE is not defined\n'
+            'cgrep: network token NADA is not defined\n',
         )
+        self.assertEqual(exit_code, 1)
+
+    def test_svc_undefined(self):
+        self.assert_error(['-s', 'NOPE'], 'service token NOPE is not defined')
+
+    def test_svc_partial_undefined(self):
+        lines, exit_code = self.run_cgrep('-s', 'NOPE', 'WEB')
+
+        self.assertEqual(lines, ['WEB:', "['443/tcp',", " '80/tcp']"])
+        self.assertEqual(self.stderr, 'cgrep: service token NOPE is not defined\n')
+        self.assertEqual(exit_code, 1)
+
+    def test_ip_token_undefined(self):
+        self.assert_error(['-i', '10.0.0.5', '-t', 'NOPE'], 'network token NOPE is not defined')
+
+    def test_empty_token(self):
+        tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tempdir.cleanup)
+        pathlib.Path(tempdir.name, 'networks.net').write_text('EMPTY =\nPARENT = EMPTY\n')
+
+        for args in (
+            ['-o', 'EMPTY'],
+            ['-c', 'EMPTY', 'EMPTY'],
+            ['-i', '10.0.0.5', '-t', 'EMPTY'],
+            # the message names the token which is empty, not the one including it
+            ['-o', 'PARENT'],
+        ):
+            with self.subTest(args=args):
+                self.assert_error(
+                    ['-d', tempdir.name, *args], 'network token EMPTY has no addresses'
+                )
+
+    def test_port_not_found(self):
+        self.assert_error(['-p', '9999', 'tcp'], '9999/tcp is not in any service token')
+
+    def test_port_not_a_single_number(self):
+        for port in ('1024-65535', '65536', '-1', 'ssh'):
+            with self.subTest(port=port):
+                self.assert_error(
+                    ['-p', port, 'tcp'],
+                    f'PORT must be a single port number from 0 to 65535, got {port}',
+                )
+
+    def test_port_junk(self):
+        self.assert_error(
+            ['-p', '22/tcp', 'x'],
+            'PORT must be a single port number from 0 to 65535, got 22/tcp',
+        )
+
+    def test_port_unknown_protocol(self):
+        for protocol in ('x', 'tcp/udp'):
+            with self.subTest(protocol=protocol):
+                self.assert_error(
+                    ['-p', '22', protocol], f'22/{protocol} is not in any service token'
+                )
+
+    def test_definitions_directory_missing(self):
+        self.assert_error(
+            ['-d', '/nonexistent', '-o', 'MGMT'],
+            'definitions directory /nonexistent not found',
+        )
+
+    # Usage errors.
+
+    def test_token_without_ip(self):
+        for args in (['-t', 'MGMT'], ['-t', 'MGMT', '-o', 'MGMT']):
+            with self.subTest(args=args):
+                self.assert_usage_error(args, '-t/--token needs -i/--ip')
+
+    def test_ip_with_another_mode(self):
+        for mode in (
+            ['-c', 'MGMT', 'LEAF'],
+            ['-g', '10.0.0.5', '10.0.1.10'],
+            ['-o', 'MGMT'],
+            ['-s', 'WEB'],
+            ['-p', '22', 'tcp'],
+        ):
+            with self.subTest(mode=mode):
+                self.assert_usage_error(
+                    ['-i', '10.0.0.5', *mode], '-i/--ip can only be combined with -t/--token'
+                )
+
+    def test_ip_invalid(self):
+        for args in (['-i', 'junk'], ['-i', 'junk', '-t', 'MGMT']):
+            with self.subTest(args=args):
+                self.assert_usage_error(args, 'argument -i/--ip: junk is an invalid ip address')
 
 
 if __name__ == '__main__':
