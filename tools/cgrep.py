@@ -340,38 +340,27 @@ def print_diff(ip, common, diff1, diff2):
                      the other IP passed into options.cmp
     """
     logging.info('IP: %s', ip)
-    if common:
-        common = [f'  {elem}' for elem in common]
-        logging.info('\n'.join(common))
-    if diff1:
-        diff = [f'+ {elem}' for elem in diff1]
-        logging.info('\n'.join(diff))
-    if diff2:
-        diff = [f'- {elem}' for elem in diff2]
-        logging.info('\n'.join(diff))
+    for marker, names in (('  ', common), ('+ ', diff1), ('- ', diff2)):
+        for name in names:
+            logging.info('%s%s', marker, name)
 
 
 def group_diff(options, db):
-    """Diffs two different group objects.
+    """Diffs the network tokens which include each of two IPs.
 
     Args:
       options: the options sent to the script
       db : network and service definitions
 
     Returns:
-      tuple: the common lines, the differences from 1 to 2,
-                            and the differences from 2 to 1
+      tuple: sorted token names including both IPs, only the first IP,
+                            and only the second IP
     """
-    nested_rvals = []
-    for ip in options.gmp:
-        nested_rvals.append(get_ip_parents(ip, db))
-    # get just the list of groups, stripping out the networks.
-    group1 = [x[0] for x in nested_rvals[0]]
-    group2 = [x[0] for x in nested_rvals[1]]
-    common = sorted(set(group1) & set(group2))
-    diff1 = sorted(set(group1) - set(group2))
-    diff2 = sorted(set(group2) - set(group1))
-    return common, diff1, diff2
+    # a token includes an IP if it starts any of the IP's parent chains
+    group1, group2 = (
+        {chain.split(' -> ')[0] for chain, _ in get_ip_parents(ip, db)} for ip in options.gmp
+    )
+    return sorted(group1 & group2), sorted(group1 - group2), sorted(group2 - group1)
 
 
 def get_ip_parents(ip, db):

@@ -144,23 +144,19 @@ class CgrepTest(absltest.TestCase):
             (['10.0.0.5 is in MGMT'], 0),
         )
 
-    def test_gmp(self):
+    def test_gmp_token_names(self):
         self.assertEqual(
             self.run_cgrep('-g', '10.0.0.5', '10.0.1.10'),
             (
                 [
                     'IP: 10.0.0.5',
                     '  INTERNAL',
-                    '+ INTERNAL -> MGMT',
                     '+ MGMT',
-                    '- INTERNAL -> WEB_SERVERS',
                     '- WEB_SERVERS',
                     '',
                     'IP: 10.0.1.10',
                     '  INTERNAL',
-                    '+ INTERNAL -> WEB_SERVERS',
                     '+ WEB_SERVERS',
-                    '- INTERNAL -> MGMT',
                     '- MGMT',
                 ],
                 0,
@@ -245,12 +241,10 @@ class CgrepTest(absltest.TestCase):
             [
                 'IP: 10.0.0.5',
                 '+ INTERNAL',
-                '+ INTERNAL -> MGMT',
                 '+ MGMT',
                 '',
                 'IP: 192.0.2.1',
                 '- INTERNAL',
-                '- INTERNAL -> MGMT',
                 '- MGMT',
             ],
         )
@@ -317,6 +311,31 @@ class CgrepTest(absltest.TestCase):
         lines, _ = self.run_cgrep('-i', '203.0.113.1')
 
         self.assertEqual(lines, ['Results for IP: 203.0.113.1'])
+
+    def test_gmp_one_ip_unmatched(self):
+        lines, _ = self.run_cgrep('-g', '203.0.113.1', '10.0.1.10')
+
+        self.assertEqual(
+            lines,
+            [
+                'IP: 203.0.113.1',
+                '- INTERNAL',
+                '- WEB_SERVERS',
+                '',
+                'IP: 10.0.1.10',
+                '+ INTERNAL',
+                '+ WEB_SERVERS',
+            ],
+        )
+
+    def test_print_diff_one_message_per_line(self):
+        with self.assertLogs(level='INFO') as logs:
+            cgrep.print_diff('10.0.0.5', ['A', 'B'], ['C', 'D'], ['E', 'F'])
+
+        self.assertEqual(
+            [record.getMessage() for record in logs.records],
+            ['IP: 10.0.0.5', '  A', '  B', '+ C', '+ D', '- E', '- F'],
+        )
 
 
 if __name__ == '__main__':
