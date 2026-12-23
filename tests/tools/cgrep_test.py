@@ -3,13 +3,12 @@
 import contextlib
 import io
 import pathlib
-import sys
 import tempfile
 import unittest
-from unittest import mock
 
 from absl.testing import absltest
 
+from aerleon.lib import naming
 from tools import cgrep
 
 NETWORKS = """\
@@ -109,18 +108,63 @@ class CgrepTest(absltest.TestCase):
           The result lines (log messages, then stdout) and the exit code.
         """
         stdout = io.StringIO()
-        exit_code = 0
-        with mock.patch.object(sys, 'argv', ['cgrep', '-d', self.defs, *args]):
-            with self.assertLogs(level='INFO') as logs, contextlib.redirect_stdout(stdout):
-                try:
-                    cgrep.main(cgrep.cli_options())
-                except SystemExit as e:
-                    exit_code = e.code
+        with self.assertLogs(level='INFO') as logs, contextlib.redirect_stdout(stdout):
+            exit_code = cgrep.main(['-d', self.defs, *args])
         messages = [record.getMessage() for record in logs.records]
         if messages and messages[-1] == '':
             messages.pop()
         lines = [line for message in messages for line in message.split('\n')]
         return lines + stdout.getvalue().splitlines(), exit_code
+
+    # Lookups, called directly.
+
+    def test_compare_tokens_fields(self):
+        result = cgrep.compare_tokens(naming.Naming(self.defs), 'MGMT', 'INTERNAL')
+
+        self.assertEqual(
+            result.union,
+            [
+                '10.0.0.0/8',
+                '10.0.0.0/24',
+                '10.0.1.10/32',
+                '10.0.1.11/32',
+                '172.16.0.0/12',
+                '192.168.0.0/16',
+                '192.168.10.0/24',
+            ],
+        )
+        self.assertEqual(
+            result.diff,
+            [
+                ('- ', '10.0.0.0/8'),
+                ('  ', '10.0.0.0/24'),
+                ('- ', '10.0.1.10/32'),
+                ('- ', '10.0.1.11/32'),
+                ('- ', '172.16.0.0/12'),
+                ('- ', '192.168.0.0/16'),
+                ('  ', '192.168.10.0/24'),
+            ],
+        )
+        self.assertIs(result.first_in_second, True)
+        self.assertIs(result.second_in_first, False)
+
+    def test_check_encapsulated(self):
+        db = naming.Naming(self.defs)
+
+        self.assertIs(cgrep.check_encapsulated(db, 'MGMT', 'INTERNAL'), True)
+        self.assertIs(cgrep.check_encapsulated(db, 'INTERNAL', 'MGMT'), False)
+
+    def test_group_diff_sorted(self):
+        self.assertEqual(
+            cgrep.group_diff(naming.Naming(self.defs), '10.0.0.5', '10.0.1.10'),
+            (['INTERNAL'], ['MGMT'], ['WEB_SERVERS']),
+        )
+
+    def test_get_services_swaps(self):
+        self.assertEqual(
+            cgrep.get_services(naming.Naming(self.defs), 'tcp', '443'),
+            ('443', 'tcp', ['ALT_HTTPS', 'HTTPS', 'WEB']),
+        )
 
     # Pins of today's output.
 

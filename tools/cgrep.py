@@ -42,33 +42,50 @@ Examples:
 import argparse
 import logging
 import pprint
+import sys
+import typing
 
 from aerleon.lib import nacaddr, naming
 
 
+class TokenComparison(typing.NamedTuple):
+    """The result of comparing two network tokens.
+
+    Attributes:
+      union: the addresses of both tokens, sorted
+      diff: a (marker, address) tuple per address in union, where the marker is
+            '  ' (in both), '+ ' (first only) or '- ' (second only)
+      first_in_second: True if the second token contains all of the first
+      second_in_first: True if the first token contains all of the second
+    """
+
+    union: list[str]
+    diff: list[tuple[str, str]]
+    first_in_second: bool
+    second_in_first: bool
+
+
 def is_valid_ip(arg):
-    """Validates a value to be an IP or not.
+    """Validates that a command line argument is an IP address or network.
 
     Args:
       arg: potential IP address as a string.
 
     Returns:
-      arg as IP object (if arg is an IP)
+      arg, the same string
 
     Raises:
-      Error (if arg is not an IP)
+      argparse.ArgumentTypeError: if arg is not an IP
     """
     try:
         nacaddr.IP(arg)
-    except:
+    except ValueError:
         raise argparse.ArgumentTypeError(f'{arg} is an invalid ip address')
     return arg
 
 
 def cli_options():
     """Builds the argparse options for cgrep.
-
-    TODO(robankeny): Move this to flags.
 
     Returns:
       parser: the arguments, ready to be parsed.
@@ -96,7 +113,7 @@ def cli_options():
         dest='ip',
         nargs='+',
         type=is_valid_ip,
-        help='Return list of definitions containing the ' 'IP(s).\nMultiple IPs permitted.',
+        help='Return list of definitions containing the IP(s).\nMultiple IPs permitted.',
     )
 
     ip_group.add_argument(
@@ -104,9 +121,8 @@ def cli_options():
         '--token',
         dest='token',
         help=(
-            'See if an IP is contained within the given '
-            'token.\nMust be used in conjunction with '
-            '-i/--ip [addr].'
+            'See if an IP is contained within the given token.\n'
+            'Must be used in conjunction with -i/--ip [addr].'
         ),
     )
 
@@ -119,7 +135,7 @@ def cli_options():
         dest='cmp',
         nargs=2,
         metavar=('OBJ', 'OBJ'),
-        help=('Compare the two given network ' 'definition tokens'),
+        help='Compare the two given network definition tokens',
     )
 
     exclusive_group.add_argument(
@@ -129,7 +145,7 @@ def cli_options():
         nargs=2,
         type=is_valid_ip,
         metavar=('IP', 'IP'),
-        help=('Diff the network objects to' ' which the given IP(s) belong'),
+        help='Diff the network objects to which the given IP(s) belong',
     )
 
     exclusive_group.add_argument(
@@ -137,7 +153,7 @@ def cli_options():
         '--obj',
         dest='obj',
         nargs='+',
-        help=('Return list of IP(s) contained within ' 'the given token(s)'),
+        help='Return list of IP(s) contained within the given token(s)',
     )
 
     exclusive_group.add_argument(
@@ -145,7 +161,7 @@ def cli_options():
         '--svc',
         dest='svc',
         nargs='+',
-        help=('Return list of port(s) contained ' 'within given token(s)'),
+        help='Return list of port(s) contained within given token(s)',
     )
 
     exclusive_group.add_argument(
@@ -154,20 +170,25 @@ def cli_options():
         dest='port',
         nargs=2,
         metavar=('PORT', 'PROTO'),
-        help=('Returns a list of tokens containing ' 'the given port and protocol'),
+        help='Returns a list of tokens containing the given port and protocol',
     )
 
     return parser
 
 
-def main(parser):
-    """Determines the code path based on the arguments passed.
+def main(argv: list[str] | None = None) -> int:
+    """Runs the lookup selected by the arguments and prints its result.
 
     Args:
-      parser: the argument parser, but not parsed yet.
+      argv: the command line arguments without the program name, or None to use
+            sys.argv
+
+    Returns:
+      The exit code.
     """
     logging.basicConfig(level=logging.INFO)
-    options = parser.parse_args()
+    parser = cli_options()
+    options = parser.parse_args(argv)
     db = naming.Naming(options.defs)
     p = pprint.PrettyPrinter(indent=1, depth=4, width=1).pprint
 
@@ -178,11 +199,11 @@ def main(parser):
     # if -i and -t
     elif options.token and options.ip:
         try:
-            get_nets([options.token], db)
+            db.GetNet(options.token)
         except naming.UndefinedAddressError:
             logging.info("Network group '%s' is not defined!", options.token)
         else:
-            for result in compare_ip_token(options, db):
+            for result in compare_ip_token(db, options.ip, options.token):
                 logging.info(result)
 
     # if -t, but not -i; invalid!
@@ -192,79 +213,75 @@ def main(parser):
     # if -i
     elif options.ip:
         for ip in options.ip:
-            groups = get_ip_parents(ip, db)
             logging.info('Results for IP: %s', ip)
             # iterate and print the tokens we found.
-            for name, networks in groups:
+            for name, networks in get_ip_parents(db, ip):
                 # print the group name [0], and the networks it was in [1]
                 logging.info('%s  %s', name, networks)
 
     elif options.gmp:
-        common, diff1, diff2 = group_diff(options, db)
-        print_diff(options.gmp[0], common, diff1, diff2)
+        first_ip, second_ip = options.gmp
+        common, diff1, diff2 = group_diff(db, first_ip, second_ip)
+        print_diff(first_ip, common, diff1, diff2)
         logging.info('')
-        print_diff(options.gmp[1], common, diff2, diff1)
+        print_diff(second_ip, common, diff2, diff1)
 
     # if -c
     elif options.cmp:
-        meta, results = compare_tokens(options, db)
-        first_name = meta[0]
-        second_name = meta[1]
-        union = meta[2]
-        logging.info('Union of %s and %s:', first_name, second_name)
-        for addr in union:
+        first, second = options.cmp
+        comparison = compare_tokens(db, first, second)
+        logging.info('Union of %s and %s:', first, second)
+        for addr in comparison.union:
             logging.info(' %s', addr)
         logging.info('')
-        logging.info('Diff of %s and %s:', first_name, second_name)
-        for i in results:
-            logging.info(i)
+        logging.info('Diff of %s and %s:', first, second)
+        for marker, addr in comparison.diff:
+            logging.info('%s%s', marker, addr)
         logging.info('')
-        first_obj, sec_obj = options.cmp
-        if check_encapsulated('network', first_obj, sec_obj, db):
-            logging.info('%s fully encapsulates %s', sec_obj, first_obj)
+        if comparison.first_in_second:
+            logging.info('%s fully encapsulates %s', second, first)
         else:
-            logging.info('%s does _not_ fully encapsulate %s', sec_obj, first_obj)
+            logging.info('%s does _not_ fully encapsulate %s', second, first)
         # check the other way around.
-        if check_encapsulated('network', sec_obj, first_obj, db):
-            logging.info('%s fully encapsulates %s', first_obj, sec_obj)
+        if comparison.second_in_first:
+            logging.info('%s fully encapsulates %s', first, second)
         else:
-            logging.info('%s does _not_ fully encapsulate %s', first_obj, sec_obj)
+            logging.info('%s does _not_ fully encapsulate %s', first, second)
 
     # if -o
     elif options.obj:
         for obj in options.obj:
             try:
-                token, ips = get_nets([obj], db)[0]
+                ips = db.GetNet(obj)
             except naming.UndefinedAddressError:
                 logging.info('%s is an invalid object', obj)
             else:
-                logging.info(f"{token}:")
+                logging.info(f"{obj}:")
                 # convert list of ip objects to strings and sort them
-                sorted_ips = nacaddr.SortAddrList(ips)
-                p([str(x) for x in sorted_ips])
+                p([str(x) for x in nacaddr.SortAddrList(ips)])
 
     # if -s
     elif options.svc:
         try:
-            results = get_ports(options.svc, db)
+            results = get_ports(db, options.svc)
         except naming.UndefinedServiceError:
             logging.info('%s contains an invalid service object', str(options.svc))
         else:
-            for result in get_ports(options.svc, db):
-                svc, port = result
+            for svc, ports in results:
                 logging.info(f"{svc}:")
-                p(port)
+                p(ports)
 
     # if -p
     elif options.port:
-        port, protocol, result = get_services(options, db)
+        port, protocol, result = get_services(db, *options.port)
         logging.info('%s/%s:', port, protocol)
         p(result)
 
     # if nothing is passed
-    elif not any((options.cmp, options.ip, options.token, options.obj, options.svc, options.port)):
+    else:
         parser.print_help()
     logging.info('')
+    return 0
 
 
 def _covered(addr, nets):
@@ -280,64 +297,29 @@ def _covered(addr, nets):
     return any(addr.version == net.version and addr.subnet_of(net) for net in nets)
 
 
-def check_encapsulated(obj_type, first_obj, second_obj, db):
-    """Checks if a network/service object is entirely contained within another.
+def check_encapsulated(db, inner: str, outer: str) -> bool:
+    """Checks if a network object is entirely contained within another.
 
     Args:
-      obj_type: "network" or "service"
-      first_obj: The name of the first network/service object
-      second_obj: The name of the secondnetwork/service object
-      db: The network and service definitions
+      db: network and service definitions
+      inner: the name of the network object which may be contained
+      outer: the name of the network object which may contain it
 
     Returns:
-      Error or bool:
-        ValueError if an invalid object type is passed
-        True if the first_obj is entirely within second_obj, otherwise False
-
-    Raises:
-      ValueError: When value is not a network or service.
+      True if every network in inner is within a network of outer
     """
-    if obj_type == 'network':
-        # the indexing is to get the list of networks out of the tuple[1] and
-        # list[0] returned by get_nets
-        first = get_nets([first_obj], db)[0][1]
-        second = get_nets([second_obj], db)[0][1]
-        return all(_covered(obj, second) for obj in first)
-
-    elif obj_type == 'service':
-        first = get_ports([first_obj], db)[0][1]
-        second = get_ports([second_obj], db)[0][1]
-    else:
-        raise ValueError(
-            "check_encapsulated() currently only supports "
-            "'network' and 'service' for the obj_type parameter"
-        )
-    # iterates over each object in the first group, and then each obj in the
-    # second group, making sure each one in the first is contained
-    # somewhere in the second.
-    for obj in first:
-        for sec_obj in second:
-            if obj in sec_obj:
-                break
-        # if we got through every object in the second group, and didn't have
-        # a match, then the first group is not entirely contained.
-        else:
-            return False
-    # if we got here, then the group was fully contained.
-    return True
+    outer_nets = db.GetNet(outer)
+    return all(_covered(net, outer_nets) for net in db.GetNet(inner))
 
 
 def print_diff(ip, common, diff1, diff2):
-    """Print out the common, added, and removed network objects between 2 IPs.
+    """Prints the common, added, and removed network tokens between 2 IPs.
 
     Args:
-      ip: the IP being compared against
-      common: the network objects shared between the two IPs
-                      ('ip' and the other passed into options.cmp)
-      diff1: the network objects present in 'ip' but not in the other IP
-                     passed into options.cmp
-      diff2: the network objects not present in 'ip' but are present in
-                     the other IP passed into options.cmp
+      ip: the IP the markers are relative to
+      common: the tokens which include both IPs given to -g
+      diff1: the tokens which include 'ip' but not the other IP
+      diff2: the tokens which include the other IP but not 'ip'
     """
     logging.info('IP: %s', ip)
     for marker, names in (('  ', common), ('+ ', diff1), ('- ', diff2)):
@@ -345,56 +327,83 @@ def print_diff(ip, common, diff1, diff2):
             logging.info('%s%s', marker, name)
 
 
-def group_diff(options, db):
+def group_diff(db, first_ip: str, second_ip: str) -> tuple[list[str], list[str], list[str]]:
     """Diffs the network tokens which include each of two IPs.
 
     Args:
-      options: the options sent to the script
-      db : network and service definitions
+      db: network and service definitions
+      first_ip: an IP address
+      second_ip: another IP address
 
     Returns:
-      tuple: sorted token names including both IPs, only the first IP,
-                            and only the second IP
+      Sorted token names including both IPs, only the first IP, and only the
+      second IP
     """
-    # a token includes an IP if it starts any of the IP's parent chains
-    group1, group2 = (
-        {chain.split(' -> ')[0] for chain, _ in get_ip_parents(ip, db)} for ip in options.gmp
-    )
+    group1 = ip_token_names(db, first_ip)
+    group2 = ip_token_names(db, second_ip)
     return sorted(group1 & group2), sorted(group1 - group2), sorted(group2 - group1)
 
 
-def get_ip_parents(ip, db):
+def ip_token_names(db, ip: str) -> set[str]:
+    """Gets the names of the network tokens which include an IP.
+
+    Args:
+      db: network and service definitions
+      ip: an IP address
+
+    Returns:
+      The tokens which contain the IP, literally or through nested tokens
+    """
+    # a token includes an IP if it starts any of the IP's parent chains
+    return {path[0] for path, _ in _parent_paths(db, ip)}
+
+
+def get_ip_parents(db, ip: str) -> list[tuple[str, list[str]]]:
     """Gets every parent chain through which a network token includes an IP.
 
     A chain is a path of tokens, each a child of the one before it, whose last
     token has a literal entry containing the IP.
 
     Args:
-      ip: the IP we're looking for the parents of
       db: network and service definitions
+      ip: the IP we're looking for the parents of
 
     Returns:
-      results: a list of (chain, matching networks) tuples, such as
-               ('PARENT -> CHILD', ['10.0.0.0/8']), ordered by longest matching
-               prefix, then fewest hops, then chain text
+      A list of (chain, matching networks) tuples, such as
+      ('PARENT -> CHILD', ['10.0.0.0/8']), ordered by longest matching prefix,
+      then fewest hops, then chain text
+    """
+    found = []
+    for path, nets in _parent_paths(db, ip):
+        longest_prefix = max(net.prefixlen for net in nets)
+        chain = ' -> '.join(path)
+        found.append((-longest_prefix, len(path), chain, [str(net) for net in nets]))
+    return [(chain, nets) for _, _, chain, nets in sorted(found)]
+
+
+def _parent_paths(db, ip):
+    """Walks every token path which ends at a literal entry containing an IP.
+
+    Args:
+      db: network and service definitions
+      ip: an IP address
+
+    Yields:
+      (path, matching networks) tuples, where path is a list of token names
     """
     addr = nacaddr.IP(ip)
     matches = {token: _matching_literals(addr, token, db) for token in db.networks}
-    found = []
     # walk every path downwards from every token
     paths = [[token] for token in db.networks]
     while paths:
         path = paths.pop()
         nets = matches[path[-1]]
         if nets:
-            longest_prefix = max(net.prefixlen for net in nets)
-            chain = ' -> '.join(path)
-            found.append((-longest_prefix, len(path), chain, [str(net) for net in nets]))
+            yield path, nets
         for child in db.GetNetChildren(path[-1]):
             # skip undefined references, and guard against definition cycles
             if child in db.networks and child not in path:
                 paths.append(path + [child])
-    return [(chain, nets) for _, _, chain, nets in sorted(found)]
 
 
 def _matching_literals(addr, token, db):
@@ -418,114 +427,91 @@ def _matching_literals(addr, token, db):
     return [net for net in nets if _covered(addr, [net])]
 
 
-def get_nets(objects, db):
-    """Gets a list of all networks that are inside of a network object.
+def compare_tokens(db, first: str, second: str) -> TokenComparison:
+    """Compares two network objects against each other.
 
     Args:
-      objects: network objects
       db: network and service definitions
+      first: the name of a network object
+      second: the name of another network object
 
     Returns:
-      results : all networks inside a network object
+      A TokenComparison of the two
     """
-    results = []
-    for obj in objects:
-        net = db.GetNet(obj)
-        results.append((obj, net))
-    return results
+    first_nets = db.GetNet(first)
+    second_nets = db.GetNet(second)
+    union = nacaddr.SortAddrList(set(first_nets + second_nets))
+    diff = []
+    for addr in union:
+        in_first = _covered(addr, first_nets)
+        if in_first and _covered(addr, second_nets):
+            marker = '  '
+        elif in_first:
+            marker = '+ '
+        else:
+            marker = '- '
+        diff.append((marker, str(addr)))
+    return TokenComparison(
+        union=[str(addr) for addr in union],
+        diff=diff,
+        first_in_second=check_encapsulated(db, first, second),
+        second_in_first=check_encapsulated(db, second, first),
+    )
 
 
-def compare_tokens(options, db):
-    """Compares to network objects against each other.
+def compare_ip_token(db, ips: list[str], token: str) -> list[str]:
+    """Looks to see if IPs are contained in a network object.
 
     Args:
-      options: the options sent to the script
       db: network and service definitions
+      ips: IP addresses
+      token: the name of a network object
 
     Returns:
-      meta, results :
-        ((first object, second object, union of those two),
-         diff of those two network objects, one line per address, prefixed
-         with '  ' (in both), '+ ' (first only) or '- ' (second only))
+      End-user strings stating the results, one per IP, in the order given
     """
-    t1, t2 = options.cmp
-    d1 = db.GetNet(t1)
-    d2 = db.GetNet(t2)
-    union = nacaddr.SortAddrList(set(d1 + d2))
-    meta = (t1, t2, union)
     results = []
-    for el in union:
-        el = nacaddr.IP(el)
-        if _covered(el, d1) and _covered(el, d2):
-            results.append(f'  {el}')
-        elif _covered(el, d1):
-            results.append(f'+ {el}')
-        elif _covered(el, d2):
-            results.append(f'- {el}')
-    return meta, results
-
-
-def compare_ip_token(options, db) -> list[str]:
-    """Looks to see if a network IP is contained in a network object.
-
-    Args:
-      options: the options sent to the script
-      db: network and service definitions
-
-    Returns:
-      results : end-user strings stating the results, one per IP, in the order given
-    """
-    token = options.token
-    results = []
-    for ip in options.ip:
-        rval = db.GetIpParents(ip)
-        if token in rval:
+    for ip in ips:
+        if token in db.GetIpParents(ip):
             results.append(f'{ip} is in {token}')
         else:
             results.append(f'{ip} is _not_ in {token}')
     return results
 
 
-def get_ports(svc_group, db):
-    """Gets the ports and protocols defined in a service group.
+def get_ports(db, services: list[str]) -> list[tuple[str, list[str]]]:
+    """Gets the ports and protocols defined in service objects.
 
     Args:
-      svc_group: a list of strings for each service group
       db: network and service definitions
+      services: the names of service objects
 
     Returns:
-      results: a list of tuples for each service defined, in the format:
-                       (service name, "<port>/<protocol>")
+      A (service name, ["<port>/<protocol>", ...]) tuple per service
     """
-    results = []
-    for svc in svc_group:
-        port = db.GetService(svc)
-        results.append((svc, port))
-    return results
+    return [(service, db.GetService(service)) for service in services]
 
 
-def get_services(options, db):
-    """Finds any services with that include a specific port/protocol pair.
+def get_services(db, port: str, protocol: str) -> tuple[str, str, list[str]]:
+    """Finds the services which include a port/protocol pair.
 
     Args:
-      options: the options sent to the script
       db: network and service definitions
+      port: a port number
+      protocol: a protocol name. port and protocol are swapped back if they
+                were passed in the wrong order.
 
     Returns:
-      port, protocol, results as tuple in the format:
-      (port, protocol, list of the services containing this pair)
+      (port, protocol, names of the services containing this pair)
     """
-    results = []
-    port, protocol = options.port
     # swap values if they were passed in wrong order
     if port.isalpha() and protocol.isdigit():
         port, protocol = protocol, port
-    results = db.GetPortParents(port, protocol)
-    return port, protocol, results
+    return port, protocol, db.GetPortParents(port, protocol)
 
 
 def EntryPoint():
-    main(cli_options())
+    sys.exit(main())
 
 
 if __name__ == '__main__':
