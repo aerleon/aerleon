@@ -202,6 +202,52 @@ class CgrepTest(absltest.TestCase):
         start = next(i for i, line in enumerate(lines) if line.startswith('Diff of ')) + 1
         return lines[start : lines.index('', start)]
 
+    def test_cmp_output(self):
+        lines, exit_code = self.run_cgrep('-c', 'MGMT', 'INTERNAL')
+
+        self.assertEqual(
+            lines,
+            [
+                'Union of MGMT and INTERNAL:',
+                ' 10.0.0.0/8',
+                ' 10.0.0.0/24',
+                ' 10.0.1.10/32',
+                ' 10.0.1.11/32',
+                ' 172.16.0.0/12',
+                ' 192.168.0.0/16',
+                ' 192.168.10.0/24',
+                '',
+                'Diff of MGMT and INTERNAL:',
+                '- 10.0.0.0/8',
+                '  10.0.0.0/24',
+                '- 10.0.1.10/32',
+                '- 10.0.1.11/32',
+                '- 172.16.0.0/12',
+                '- 192.168.0.0/16',
+                '  192.168.10.0/24',
+                '',
+                'INTERNAL fully encapsulates MGMT',
+                'MGMT does _not_ fully encapsulate INTERNAL',
+            ],
+        )
+        self.assertEqual(exit_code, 0)
+
+    def test_gmp_sorted(self):
+        lines, _ = self.run_cgrep('-g', '10.0.0.5', '192.0.2.1')
+
+        self.assertEqual(
+            lines,
+            [
+                'IP: 10.0.0.5',
+                '+ INTERNAL',
+                '+ INTERNAL -> MGMT',
+                '',
+                'IP: 192.0.2.1',
+                '- INTERNAL',
+                '- INTERNAL -> MGMT',
+            ],
+        )
+
     def test_cmp_same_token(self):
         lines, _ = self.run_cgrep('-c', 'MGMT', 'MGMT')
 

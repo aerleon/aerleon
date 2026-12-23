@@ -211,7 +211,10 @@ def main(parser):
         first_name = meta[0]
         second_name = meta[1]
         union = meta[2]
-        logging.info('Union of %s and %s:\n %s\n', first_name, second_name, union)
+        logging.info('Union of %s and %s:', first_name, second_name)
+        for addr in union:
+            logging.info(' %s', addr)
+        logging.info('')
         logging.info('Diff of %s and %s:', first_name, second_name)
         for i in results:
             logging.info(i)
@@ -365,9 +368,9 @@ def group_diff(options, db):
     # get just the list of groups, stripping out the networks.
     group1 = [x[0] for x in nested_rvals[0]]
     group2 = [x[0] for x in nested_rvals[1]]
-    common = list(set(group1) & set(group2))
-    diff1 = list(set(group1) - set(group2))
-    diff2 = list(set(group2) - set(group1))
+    common = sorted(set(group1) & set(group2))
+    diff1 = sorted(set(group1) - set(group2))
+    diff2 = sorted(set(group2) - set(group1))
     return common, diff1, diff2
 
 
@@ -459,10 +462,10 @@ def compare_tokens(options, db):
     t1, t2 = options.cmp
     d1 = db.GetNet(t1)
     d2 = db.GetNet(t2)
-    union = list(set(d1 + d2))
+    union = nacaddr.SortAddrList(set(d1 + d2))
     meta = (t1, t2, union)
     results = []
-    for el in set(d1 + d2):
+    for el in union:
         el = nacaddr.IP(el)
         if _covered(el, d1) and _covered(el, d2):
             results.append(f'  {el}')
