@@ -39,7 +39,6 @@ Examples:
   $ cgrep.py -p 22 tcp
 """
 
-
 import argparse
 import logging
 import pprint

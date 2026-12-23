@@ -1,0 +1,231 @@
+"""Tests for tools/cgrep.py."""
+
+import contextlib
+import io
+import pathlib
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from absl.testing import absltest
+
+from tools import cgrep
+
+NETWORKS = """\
+networks:
+  LEAF:
+    values:
+      - address: 100.64.1.0/24
+  MID:
+    values:
+      - name: LEAF
+        comment: nested, with a comment
+  TOP:
+    values:
+      - name: MID
+        comment: nested, with a comment
+  MGMT:
+    values:
+      - address: 10.0.0.0/24
+      - address: 192.168.10.0/24
+  WEB_SERVERS:
+    values:
+      - address: 10.0.1.10/32
+        comment: web1
+      - address: 10.0.1.11/32
+        comment: web2
+  INTERNAL:
+    values:
+      - name: MGMT
+      - name: WEB_SERVERS
+      - address: 10.0.0.0/8
+      - address: 172.16.0.0/12
+      - address: 192.168.0.0/16
+  SHARED:
+    values:
+      - address: 100.65.0.0/16
+  LEFT:
+    values:
+      - name: SHARED
+  RIGHT:
+    values:
+      - name: SHARED
+  DIAMOND:
+    values:
+      - name: LEFT
+      - name: RIGHT
+  LINKLOCAL:
+    values:
+      - address: FE80::/10
+  LOOPBACK6:
+    values:
+      - address: ::1/128
+  MIXED:
+    values:
+      - address: 2001:db8::/32
+      - address: 100.66.0.0/16
+"""
+
+SERVICES = """\
+services:
+  SSH:
+    - port: 22
+      protocol: tcp
+  HTTP:
+    - port: 80
+      protocol: tcp
+  HTTPS:
+    - port: 443
+      protocol: tcp
+  ALT_HTTPS:
+    - port: 443
+      protocol: tcp
+  WEB:
+    - name: HTTP
+    - name: HTTPS
+  DNS:
+    - port: 53
+      protocol: udp
+    - port: 53
+      protocol: tcp
+"""
+
+
+class CgrepTest(absltest.TestCase):
+    def setUp(self):
+        super().setUp()
+        # Not self.create_tempdir(): it needs parsed absl flags, which pytest lacks.
+        tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tempdir.cleanup)
+        self.defs = tempdir.name
+        pathlib.Path(self.defs, 'networks.yaml').write_text(NETWORKS)
+        pathlib.Path(self.defs, 'services.yaml').write_text(SERVICES)
+
+    def run_cgrep(self, *args: str) -> tuple[list[str], int]:
+        """Runs cgrep against the fixture.
+
+        Returns:
+          The result lines (log messages, then stdout) and the exit code.
+        """
+        stdout = io.StringIO()
+        exit_code = 0
+        with mock.patch.object(sys, 'argv', ['cgrep', '-d', self.defs, *args]):
+            with self.assertLogs(level='INFO') as logs, contextlib.redirect_stdout(stdout):
+                try:
+                    cgrep.main(cgrep.cli_options())
+                except SystemExit as e:
+                    exit_code = e.code
+        messages = [record.getMessage() for record in logs.records]
+        if messages and messages[-1] == '':
+            messages.pop()
+        lines = [line for message in messages for line in message.split('\n')]
+        return lines + stdout.getvalue().splitlines(), exit_code
+
+    # Pins of today's output.
+
+    def test_ip(self):
+        self.assertEqual(
+            self.run_cgrep('-i', '10.0.0.5'),
+            (
+                [
+                    'Results for IP: 10.0.0.5',
+                    "INTERNAL  ['10.0.0.0/24', '10.0.0.0/8']",
+                    "INTERNAL -> MGMT  ['10.0.0.0/24']",
+                ],
+                0,
+            ),
+        )
+
+    def test_ip_token(self):
+        self.assertEqual(
+            self.run_cgrep('-i', '10.0.0.5', '-t', 'MGMT'),
+            (['10.0.0.5 is in MGMT'], 0),
+        )
+
+    def test_gmp(self):
+        lines, exit_code = self.run_cgrep('-g', '10.0.0.5', '10.0.1.10')
+
+        # The order of the lines changes between runs.
+        self.assertEqual(
+            sorted(lines),
+            [
+                '',
+                '  INTERNAL',
+                '  INTERNAL',
+                '+ INTERNAL -> MGMT',
+                '+ INTERNAL -> WEB_SERVERS',
+                '- INTERNAL -> MGMT',
+                '- INTERNAL -> WEB_SERVERS',
+                'IP: 10.0.0.5',
+                'IP: 10.0.1.10',
+            ],
+        )
+        self.assertEqual(exit_code, 0)
+
+    def test_obj(self):
+        self.assertEqual(
+            self.run_cgrep('-o', 'MGMT'),
+            (['MGMT:', "['10.0.0.0/24',", " '192.168.10.0/24']"], 0),
+        )
+
+    def test_svc(self):
+        self.assertEqual(
+            self.run_cgrep('-s', 'WEB'),
+            (['WEB:', "['443/tcp',", " '80/tcp']"], 0),
+        )
+
+    def test_port(self):
+        self.assertEqual(
+            self.run_cgrep('-p', '443', 'tcp'),
+            (['443/tcp:', "['ALT_HTTPS',", " 'HTTPS',", " 'WEB']"], 0),
+        )
+
+    def test_obj_undefined(self):
+        self.assertEqual(self.run_cgrep('-o', 'NOPE'), (['NOPE is an invalid object'], 0))
+
+    # Known bugs: each test states the correct behaviour.
+
+    @unittest.expectedFailure
+    def test_cmp_does_not_crash(self):
+        lines, exit_code = self.run_cgrep('-c', 'MGMT', 'INTERNAL')
+
+        self.assertIn('Union of MGMT and INTERNAL:', lines)
+        self.assertEqual(exit_code, 0)
+
+    @unittest.expectedFailure
+    def test_cmp_containment(self):
+        lines, _ = self.run_cgrep('-c', 'MGMT', 'INTERNAL')
+
+        self.assertIn('INTERNAL fully encapsulates MGMT', lines)
+        self.assertIn('MGMT does _not_ fully encapsulate INTERNAL', lines)
+
+    @unittest.expectedFailure
+    def test_ip_token_reports_every_ip(self):
+        lines, _ = self.run_cgrep('-i', '10.0.0.5', '10.0.1.10', '-t', 'MGMT')
+
+        self.assertEqual(lines, ['10.0.0.5 is in MGMT', '10.0.1.10 is _not_ in MGMT'])
+
+    @unittest.expectedFailure
+    def test_ip_parent_chains(self):
+        lines, _ = self.run_cgrep('-i', '100.64.1.5')
+
+        self.assertEqual(
+            lines,
+            [
+                'Results for IP: 100.64.1.5',
+                "LEAF  ['100.64.1.0/24']",
+                "MID -> LEAF  ['100.64.1.0/24']",
+                "TOP -> MID -> LEAF  ['100.64.1.0/24']",
+            ],
+        )
+
+    @unittest.expectedFailure
+    def test_ipv6_lookup(self):
+        lines, _ = self.run_cgrep('-i', 'fe80::1')
+
+        self.assertEqual(lines, ['Results for IP: fe80::1', "LINKLOCAL  ['fe80::/10']"])
+
+
+if __name__ == '__main__':
+    absltest.main()
