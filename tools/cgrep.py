@@ -214,7 +214,7 @@ def main(parser):
         logging.info('Union of %s and %s:\n %s\n', first_name, second_name, union)
         logging.info('Diff of %s and %s:', first_name, second_name)
         for i in results:
-            logging.info(f" {i}")
+            logging.info(i)
         logging.info('')
         first_obj, sec_obj = options.cmp
         if check_encapsulated('network', first_obj, sec_obj, db):
@@ -453,7 +453,8 @@ def compare_tokens(options, db):
     Returns:
       meta, results :
         ((first object, second object, union of those two),
-         diff of those two network objects)
+         diff of those two network objects, one line per address, prefixed
+         with '  ' (in both), '+ ' (first only) or '- ' (second only))
     """
     t1, t2 = options.cmp
     d1 = db.GetNet(t1)
@@ -464,11 +465,11 @@ def compare_tokens(options, db):
     for el in set(d1 + d2):
         el = nacaddr.IP(el)
         if _covered(el, d1) and _covered(el, d2):
-            results.append(str(el))
+            results.append(f'  {el}')
         elif _covered(el, d1):
-            results.append(str(el))
+            results.append(f'+ {el}')
         elif _covered(el, d2):
-            results.append(str(el))
+            results.append(f'- {el}')
     return meta, results
 
 

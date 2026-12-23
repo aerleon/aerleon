@@ -197,6 +197,26 @@ class CgrepTest(absltest.TestCase):
         self.assertIn('INTERNAL fully encapsulates MGMT', lines)
         self.assertIn('MGMT does _not_ fully encapsulate INTERNAL', lines)
 
+    def diff_section(self, lines: list[str]) -> list[str]:
+        """Returns the lines under the -c Diff heading."""
+        start = next(i for i, line in enumerate(lines) if line.startswith('Diff of ')) + 1
+        return lines[start : lines.index('', start)]
+
+    def test_cmp_same_token(self):
+        lines, _ = self.run_cgrep('-c', 'MGMT', 'MGMT')
+
+        self.assertCountEqual(self.diff_section(lines), ['  10.0.0.0/24', '  192.168.10.0/24'])
+        self.assertEqual(lines[-2:], ['MGMT fully encapsulates MGMT'] * 2)
+
+    def test_cmp_mixed_versions(self):
+        lines, exit_code = self.run_cgrep('-c', 'MIXED', 'LEAF')
+
+        self.assertCountEqual(
+            self.diff_section(lines),
+            ['+ 2001:db8::/32', '+ 100.66.0.0/16', '- 100.64.1.0/24'],
+        )
+        self.assertEqual(exit_code, 0)
+
     @unittest.expectedFailure
     def test_ip_token_reports_every_ip(self):
         lines, _ = self.run_cgrep('-i', '10.0.0.5', '10.0.1.10', '-t', 'MGMT')
