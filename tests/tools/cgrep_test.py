@@ -364,6 +364,19 @@ class CgrepTest(absltest.TestCase):
             ['Results for IP: 100.65.0.1'] + [f"{chain}  ['100.65.0.0/16']" for chain in chains],
         )
 
+    def test_ip_parent_child_listed_twice(self):
+        tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tempdir.cleanup)
+        pathlib.Path(tempdir.name, 'networks.net').write_text('A = 10.0.0.0/24\nC = A A\nD = C\n')
+
+        lines, _ = self.run_cgrep('-d', tempdir.name, '-i', '10.0.0.5')
+
+        self.assertEqual(
+            lines,
+            ['Results for IP: 10.0.0.5']
+            + [f"{chain}  ['10.0.0.0/24']" for chain in ('A', 'C -> A', 'D -> C -> A')],
+        )
+
     def test_ip_in_no_token(self):
         lines, _ = self.run_cgrep('-i', '203.0.113.1')
 

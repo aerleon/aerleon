@@ -451,7 +451,7 @@ def _parent_paths(db, ip):
         nets = matches[path[-1]]
         if nets:
             yield path, nets
-        for child in db.GetNetChildren(path[-1]):
+        for child in dict.fromkeys(db.GetNetChildren(path[-1])):
             # skip undefined references, and guard against definition cycles
             if child in db.networks and child not in path:
                 paths.append(path + [child])
