@@ -84,6 +84,15 @@ For an example, see _[Cisco tokens in a mixed filter](#examples-cisco-tokens-in-
 
 Each policy file renders to one file with the same name and a `.acl` extension, so `sample.yaml` renders `sample.acl`.
 
+<!-- --8<-- [start:address-merging] -->
+### Address merging
+
+Two things merge addresses whether or not `aclgen` runs with `--optimize` (see _[Optimizing addresses](../../usage/cli/aclgen.md#optimizing-addresses)_):
+
+- **Excludes.** `source-exclude` and `destination-exclude` are subtracted from the term's addresses, and what is left is merged. With `10.1.1.0/25` and `10.1.1.128/25` as the destination and `10.1.1.200/32` excluded, the term gets eight networks: `10.1.1.0/25`, then seven smaller ones covering the rest of `10.1.1.128/25`. With an exclude that overlaps neither network, the two are merged into `10.1.1.0/24`.
+- **`enable_dsmo`.** Addresses are summarized with discontiguous wildcard masks where that shortens the list. For example, `10.1.1.0/24` and `10.1.3.0/24` become one entry, `10.1.1.0 0.0.2.255`. Put a filter type before it, as in `extended enable_dsmo`: the word after the filter name is read as the type, so `enable_dsmo` there fails with `access list type enable_dsmo not supported`.
+<!-- --8<-- [end:address-merging] -->
+
 ### Examples
 
 === "Sample policy"

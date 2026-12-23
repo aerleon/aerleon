@@ -56,6 +56,8 @@ Each policy file renders to one file with the same name and a `.bacl` extension,
 | Protocols | Names outside Cisco's short list (`tcp`, `udp`, `icmp`, `gre`, …) are rendered as numbers, e.g. `esp` → `50` | Rendered by name, as written in the policy |
 | Term name remark | Each term starts with `remark <term name>` | Not written in `extended` lists, or the IPv4 list of a `mixed` filter; see _[Known Issues](#known-issues)_ |
 
+--8<-- "docs/reference/generators/cisco.md:address-merging"
+
 ### Examples
 
 === "Sample policy"
