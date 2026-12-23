@@ -339,6 +339,41 @@ class CgrepTest(absltest.TestCase):
 
         self.assertEqual(lines, ['fe80::1 is in LINKLOCAL'])
 
+    def test_ip_token_agrees_with_ip(self):
+        # -i IP -t TOKEN says "is in" exactly for the tokens that start a chain in -i IP
+        tokens = sorted(naming.Naming(self.defs).networks)
+        for ip in (
+            '10.0.0.5',
+            '10.0.1.10',
+            '100.64.1.5',
+            '100.65.0.1',
+            'fe80::1',
+            '::1',
+            '2001:db8::1',
+            '203.0.113.1',
+        ):
+            chains, _ = self.run_cgrep('-i', ip)
+            parents = {line.split('  ')[0].split(' -> ')[0] for line in chains[1:]}
+            for token in tokens:
+                with self.subTest(ip=ip, token=token):
+                    expected = 'is in' if token in parents else 'is _not_ in'
+                    self.assertEqual(
+                        self.run_cgrep('-i', ip, '-t', token), ([f'{ip} {expected} {token}'], 0)
+                    )
+
+    def test_ip_token_with_definition_cycle(self):
+        # a reference cycle elsewhere in the definitions doesn't break -t
+        tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tempdir.cleanup)
+        pathlib.Path(tempdir.name, 'networks.net').write_text(
+            'CYC1 = CYC2 10.9.0.0/16\nCYC2 = CYC1\nOTHER = 10.9.0.0/24\n'
+        )
+
+        self.assertEqual(
+            self.run_cgrep('-d', tempdir.name, '-i', '10.9.0.1', '-t', 'OTHER'),
+            (['10.9.0.1 is in OTHER'], 0),
+        )
+
     def test_ip_parent_chains(self):
         lines, _ = self.run_cgrep('-i', '100.64.1.5')
 

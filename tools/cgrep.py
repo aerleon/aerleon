@@ -523,7 +523,7 @@ def compare_ip_token(db, ips: list[str], token: str) -> list[str]:
     """
     results = []
     for ip in ips:
-        if token in db.GetIpParents(ip):
+        if token in ip_token_names(db, ip):
             results.append(f'{ip} is in {token}')
         else:
             results.append(f'{ip} is _not_ in {token}')
