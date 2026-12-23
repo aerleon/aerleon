@@ -111,6 +111,25 @@ class EmptyDefinitionError(Error):
     """A token returned no results."""
 
 
+class CyclicDefinitionError(Error):
+    """A token includes itself, directly or through other tokens."""
+
+
+def _CycleError(kind: str, path: list[str], token: str) -> CyclicDefinitionError:
+    """Builds the error for a token found again while expanding it.
+
+    Args:
+      kind: 'network' or 'service'
+      path: the tokens being expanded, outermost first
+      token: the token found again, which is in path
+
+    Returns:
+      A CyclicDefinitionError naming the tokens in the cycle
+    """
+    cycle = ' -> '.join([*path[path.index(token) :], token])
+    return CyclicDefinitionError(f'{kind} token {token} includes itself: {cycle}')
+
+
 # Consider making this span-oriented
 # (file > line > (start_ch, end_ch))
 class UserMessage:
@@ -278,6 +297,9 @@ class Naming:
         Returns:
           A sorted list of unique parent tokens.
         """
+        return self._GetIpParents(query, set())
+
+    def _GetIpParents(self, query, searched: set[str]) -> list[str]:
         base_parents = []
         recursive_parents = []
         # convert string to nacaddr, if arg is ipaddr then convert str() to nacaddr
@@ -314,7 +336,11 @@ class Naming:
                     if bp[:1].isalpha():
                         if bp not in recursive_parents:
                             recursive_parents.append(bp)
-                            recursive_parents.extend(self.GetIpParents(bp))
+                            # each token's parents are searched once, so a
+                            # definition cycle ends the search
+                            if bp not in searched:
+                                searched.add(bp)
+                                recursive_parents.extend(self._GetIpParents(bp, searched))
                         done = True
             # if no nested tokens, just append value
             if not done:
@@ -342,16 +368,21 @@ class Naming:
         """
         return self._GetParents(query, self.networks)
 
-    def _GetParents(self, query: str, query_group: dict[str, _ItemUnit]) -> list[str]:
+    def _GetParents(
+        self, query: str, query_group: dict[str, _ItemUnit], searched: set[str] | None = None
+    ) -> list[str]:
         """Given a naming item dict, return any tokens containing the value.
 
         Args:
           query: a service or token name, such as 53/tcp or DNS
           query_group: either services or networks dict
+          searched: the tokens whose parents are already being searched
 
         Returns:
           Returns a list of definitions containing the token in desired group.
         """
+        if searched is None:
+            searched = set()
         base_parents = []
         recursive_parents = []
         # collect list of tokens containing query
@@ -365,7 +396,11 @@ class Naming:
             for token in query_group:
                 if bp in query_group[token].items and bp not in recursive_parents:
                     recursive_parents.append(bp)
-                    recursive_parents.extend(self._GetParents(bp, query_group))
+                    # each token's parents are searched once, so a definition
+                    # cycle ends the search
+                    if bp not in searched:
+                        searched.add(bp)
+                        recursive_parents.extend(self._GetParents(bp, query_group, searched))
             if bp not in recursive_parents:
                 recursive_parents.append(bp)
         return recursive_parents
@@ -436,7 +471,12 @@ class Naming:
 
         Raises:
           UndefinedServiceError: If the service name isn't defined.
+          CyclicDefinitionError: If the service includes itself through other
+            services.
         """
+        return self._GetService(query, [])
+
+    def _GetService(self, query: str, path: list[str]) -> list[str]:
         expandset = set()
         already_done = set()
         data = []
@@ -447,6 +487,7 @@ class Naming:
             raise UndefinedServiceError(f'\nNo such service: {query}')
 
         already_done.add(service_name)
+        path = [*path, service_name]
 
         for next_item in self.services[service_name].items:
             # Remove any trailing comment.
@@ -456,8 +497,10 @@ class Naming:
                 # Make sure we are not descending into recursion hell.
                 if service not in already_done:
                     already_done.add(service)
+                    if service in path:
+                        raise _CycleError('service', path, service)
                     try:
-                        expandset.update(self.GetService(service))
+                        expandset.update(self._GetService(service, path))
                     except UndefinedServiceError as e:
                         # One of the services in query is undefined, refine the error msg.
                         raise UndefinedServiceError(f'{e} (in {query})')
@@ -558,18 +601,23 @@ class Naming:
         Raises:
           UndefinedAddressError: Network token not defined
           EmptyDefinitionError: No FQDN values found for this network token
+          CyclicDefinitionError: The network token includes itself
         """
         results = self._GetFQDN(query)
         if len(results) == 0:
             raise EmptyDefinitionError(f"No FQDN values found for network: {query}")
         return results
 
-    def _GetFQDN(self, query: str, level=0) -> list[FQDN]:
+    def _GetFQDN(self, query: str, path: list[str] | None = None) -> list[FQDN]:
         returnlist: list[FQDN] = []
         data = query.split('#')
         token = data[0].split()[0]
         if token not in self.fqdn:
             raise UndefinedAddressError(f'UNDEFINED: {token}')
+        path = path or []
+        if token in path:
+            raise _CycleError('network', path, token)
+        path = [*path, token]
         for i in self.fqdn[token].items:
             comment = ''
             if i.find('#') > -1:
@@ -579,7 +627,7 @@ class Naming:
 
             name = name.strip()
             if self.token_re.match(name):
-                returnlist.extend(self._GetFQDN(name))
+                returnlist.extend(self._GetFQDN(name, path))
             else:
                 try:
                     fqdn = FQDN(name, token, comment)
@@ -608,18 +656,25 @@ class Naming:
         Raises:
           UndefinedAddressError: Network token not defined
           EmptyDefinitionError: No IP address values found for this network token
+          CyclicDefinitionError: The network token includes itself
         """
-        results = self._GetNet(query)
+        return self._GetNonEmptyNet(query, [])
+
+    def _GetNonEmptyNet(self, query: str, path: list[str]) -> list[IPv4 | IPv6]:
+        results = self._GetNet(query, path)
         if len(results) == 0:
             raise EmptyDefinitionError(f"No IP addresses found for network: {query}")
         return results
 
-    def _GetNet(self, query: str) -> list[IPv4 | IPv6]:
+    def _GetNet(self, query: str, path: list[str]) -> list[IPv4 | IPv6]:
         returnlist = []
         data = query.split('#')
         token = data[0].split()[0]
         if token not in self.networks:
             raise UndefinedAddressError(f'UNDEFINED: {token}')
+        if token in path:
+            raise _CycleError('network', path, token)
+        path = [*path, token]
 
         for i in self.networks[token].items:
             comment = ''
@@ -630,7 +685,7 @@ class Naming:
 
             net = net.strip()
             if self.token_re.match(net):
-                returnlist.extend(self.GetNet(net))
+                returnlist.extend(self._GetNonEmptyNet(net, path))
             else:
                 try:
                     addr = nacaddr.IP(net, strict=False)

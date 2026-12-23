@@ -159,6 +159,93 @@ class NamingUnitTest(absltest.TestCase):
         self.assertListEqual(defs.GetIpParents('2001:db8::1'), ['MIXED'])
         self.assertListEqual(defs.GetIpParents('10.3.0.1'), ['MIXED'])
 
+    def _CyclicDefs(self):
+        defs = naming.Naming(None)
+        defs.ParseNetworkList(
+            [
+                'SELF = SELF 10.1.0.0/16',
+                'C1 = C2 10.2.0.0/16',
+                'C2 = C1',
+                'TOP = C1',
+                'OK = 10.2.0.0/24',
+            ]
+        )
+        defs.ParseServiceList(
+            ['SSELF = SSELF 1/tcp', 'S1 = S2 2/tcp', 'S2 = S1', 'STOP = S1', 'SOK = 3/tcp']
+        )
+        return defs
+
+    def testGetNetCycle(self):
+        defs = self._CyclicDefs()
+        cases = {
+            'C1': 'network token C1 includes itself: C1 -> C2 -> C1',
+            'C2': 'network token C2 includes itself: C2 -> C1 -> C2',
+            'TOP': 'network token C1 includes itself: C1 -> C2 -> C1',
+            'SELF': 'network token SELF includes itself: SELF -> SELF',
+        }
+        for token, message in cases.items():
+            with self.subTest(token=token):
+                with self.assertRaises(naming.CyclicDefinitionError) as raised:
+                    defs.GetNet(token)
+                self.assertEqual(str(raised.exception), message)
+
+    def testGetNetOutsideCycle(self):
+        self.assertEqual([str(net) for net in self._CyclicDefs().GetNet('OK')], ['10.2.0.0/24'])
+
+    def testGetNetSharedChildIsNotACycle(self):
+        defs = naming.Naming(None)
+        defs.ParseNetworkList(['A = B C', 'B = D', 'C = D', 'D = 10.0.0.0/8', 'E = D D'])
+        self.assertEqual([str(net) for net in defs.GetNet('A')], ['10.0.0.0/8', '10.0.0.0/8'])
+        self.assertEqual([str(net) for net in defs.GetNet('E')], ['10.0.0.0/8', '10.0.0.0/8'])
+
+    def testGetFQDNCycle(self):
+        defs = naming.Naming(None)
+        defs.ParseYaml(
+            'networks:\n'
+            '  F1:\n'
+            '    values:\n'
+            '      - fqdn: one.example\n'
+            '      - F2\n'
+            '  F2:\n'
+            '    values:\n'
+            '      - F1\n',
+            'fqdn.yaml',
+        )
+        with self.assertRaises(naming.CyclicDefinitionError) as raised:
+            defs.GetFQDN('F1')
+        self.assertEqual(str(raised.exception), 'network token F1 includes itself: F1 -> F2 -> F1')
+
+    def testGetServiceCycle(self):
+        defs = self._CyclicDefs()
+        cases = {
+            'S1': 'service token S1 includes itself: S1 -> S2 -> S1',
+            'STOP': 'service token S1 includes itself: S1 -> S2 -> S1',
+        }
+        for token, message in cases.items():
+            with self.subTest(token=token):
+                with self.assertRaises(naming.CyclicDefinitionError) as raised:
+                    defs.GetService(token)
+                self.assertEqual(str(raised.exception), message)
+        with self.assertRaises(naming.CyclicDefinitionError):
+            defs.GetServiceByProto('S1', 'tcp')
+        with self.assertRaises(naming.CyclicDefinitionError):
+            defs.GetPortParents('3', 'tcp')
+
+    def testGetServiceSelfReferenceSkipped(self):
+        # naming has always skipped a service that names itself directly
+        self.assertEqual(self._CyclicDefs().GetService('SSELF'), ['1/tcp'])
+
+    def testGetIpParentsCycle(self):
+        defs = self._CyclicDefs()
+        self.assertListEqual(defs.GetIpParents('10.2.0.1'), ['C1', 'C2', 'OK', 'TOP'])
+        self.assertListEqual(defs.GetIpParents('C1'), ['C1', 'C2', 'TOP'])
+        self.assertListEqual(defs.GetIpParents('10.1.0.1'), ['SELF'])
+
+    def testGetParentsCycle(self):
+        defs = self._CyclicDefs()
+        self.assertCountEqual(set(defs.GetNetParents('C1')), {'C1', 'C2', 'TOP'})
+        self.assertCountEqual(set(defs.GetServiceParents('S1')), {'S1', 'S2', 'STOP'})
+
     def testUndefinedTokenNesting(self):
         bad_servicedata = ['FOO = 7/tcp BAR']
         bad_networkdata = ['NETGROUP = 10.0.0.0/8 FOOBAR']

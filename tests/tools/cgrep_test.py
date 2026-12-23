@@ -374,6 +374,37 @@ class CgrepTest(absltest.TestCase):
             (['10.9.0.1 is in OTHER'], 0),
         )
 
+    def test_definition_cycle(self):
+        tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tempdir.cleanup)
+        pathlib.Path(tempdir.name, 'networks.net').write_text(
+            'CYC1 = CYC2 10.9.0.0/16\nCYC2 = CYC1\nOTHER = 10.9.0.0/24\n'
+        )
+        pathlib.Path(tempdir.name, 'services.svc').write_text('S1 = S2 22/tcp\nS2 = S1\n')
+        network_cycle = 'network token CYC1 includes itself: CYC1 -> CYC2 -> CYC1'
+        service_cycle = 'service token S1 includes itself: S1 -> S2 -> S1'
+        cases = [
+            (['-o', 'CYC1'], network_cycle),
+            (['-c', 'CYC1', 'OTHER'], network_cycle),
+            (['-i', '10.9.0.1', '-t', 'CYC1'], network_cycle),
+            (['-s', 'S1'], service_cycle),
+            (['-p', '22', 'tcp'], service_cycle),
+        ]
+        for args, message in cases:
+            with self.subTest(args=args):
+                self.assert_error(['-d', tempdir.name, *args], message)
+
+    def test_obj_cycle_carries_on(self):
+        tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tempdir.cleanup)
+        pathlib.Path(tempdir.name, 'networks.net').write_text('CYC1 = CYC1\nOTHER = 10.9.0.0/24\n')
+
+        self.assertEqual(
+            self.run_cgrep('-d', tempdir.name, '-o', 'CYC1', 'OTHER'),
+            (['OTHER:', "['10.9.0.0/24']"], 1),
+        )
+        self.assertEqual(self.stderr, 'cgrep: network token CYC1 includes itself: CYC1 -> CYC1\n')
+
     def test_ip_parent_chains(self):
         lines, _ = self.run_cgrep('-i', '100.64.1.5')
 

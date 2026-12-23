@@ -271,7 +271,11 @@ def main(argv: list[str] | None = None) -> int:
             for obj in options.obj:
                 try:
                     ips = db.GetNet(obj)
-                except (naming.UndefinedAddressError, naming.EmptyDefinitionError) as e:
+                except (
+                    naming.UndefinedAddressError,
+                    naming.EmptyDefinitionError,
+                    naming.CyclicDefinitionError,
+                ) as e:
                     # report it, and carry on with the other tokens
                     _print_error(_lookup_message(e))
                     exit_code = 1
@@ -288,6 +292,9 @@ def main(argv: list[str] | None = None) -> int:
                 except naming.UndefinedServiceError:
                     _print_error(f'service token {service} is not defined')
                     exit_code = 1
+                except naming.CyclicDefinitionError as e:
+                    _print_error(_lookup_message(e))
+                    exit_code = 1
                 else:
                     for svc, ports in results:
                         print(f'{svc}:')
@@ -302,6 +309,7 @@ def main(argv: list[str] | None = None) -> int:
         naming.UndefinedAddressError,
         naming.EmptyDefinitionError,
         naming.UndefinedPortError,
+        naming.CyclicDefinitionError,
         PortError,
     ) as e:
         _print_error(_lookup_message(e))
@@ -318,8 +326,8 @@ def _lookup_message(error: Exception) -> str:
     """Words the error message for a failed lookup.
 
     Args:
-      error: a PortError, or an UndefinedAddressError, EmptyDefinitionError or
-             UndefinedPortError from naming
+      error: a PortError, or an UndefinedAddressError, EmptyDefinitionError,
+             UndefinedPortError or CyclicDefinitionError from naming
 
     Returns:
       The message to show the user
