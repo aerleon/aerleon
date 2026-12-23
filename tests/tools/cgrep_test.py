@@ -500,6 +500,37 @@ class CgrepTest(absltest.TestCase):
             'definitions directory /nonexistent not found',
         )
 
+    def test_definitions_directory_is_a_file(self):
+        path = str(pathlib.Path(self.defs, 'networks.yaml'))
+
+        self.assert_error(
+            ['-d', path, '-o', 'MGMT'], f'definitions directory {path} is not a directory'
+        )
+
+    def test_definitions_nested_token_undefined(self):
+        definitions = {
+            'networks.yaml': (
+                'networks:\n'
+                '  A:\n'
+                '    values:\n'
+                '      - address: 10.0.0.0/24\n'
+                '      - name: NOPE\n'
+            ),
+            'services.yaml': 'services:\n  A:\n    - port: 22\n      protocol: tcp\n    - name: NOPE\n',
+        }
+
+        for file_name, text in definitions.items():
+            with self.subTest(file_name=file_name):
+                tempdir = tempfile.TemporaryDirectory()
+                self.addCleanup(tempdir.cleanup)
+                pathlib.Path(tempdir.name, file_name).write_text(text)
+
+                self.assertEqual(self.run_cgrep('-d', tempdir.name, '-o', 'A'), ([], 1))
+                self.assertStartsWith(
+                    self.stderr, f'cgrep: cannot load definitions from {tempdir.name}: '
+                )
+                self.assertIn('NOPE', self.stderr)
+
     # Usage errors.
 
     def test_token_without_ip(self):

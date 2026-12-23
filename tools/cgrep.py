@@ -211,6 +211,12 @@ def main(argv: list[str] | None = None) -> int:
     except FileNotFoundError:
         _print_error(f'definitions directory {options.defs} not found')
         return 1
+    except NotADirectoryError:
+        _print_error(f'definitions directory {options.defs} is not a directory')
+        return 1
+    except naming.Error as e:
+        _print_error(f'cannot load definitions from {options.defs}: {e}')
+        return 1
     p = pprint.PrettyPrinter(indent=1, depth=4, width=1).pprint
     exit_code = 0
 
