@@ -144,24 +144,23 @@ class CgrepTest(absltest.TestCase):
         )
 
     def test_gmp(self):
-        lines, exit_code = self.run_cgrep('-g', '10.0.0.5', '10.0.1.10')
-
-        # The order of the lines changes between runs.
         self.assertEqual(
-            sorted(lines),
-            [
-                '',
-                '  INTERNAL',
-                '  INTERNAL',
-                '+ INTERNAL -> MGMT',
-                '+ INTERNAL -> WEB_SERVERS',
-                '- INTERNAL -> MGMT',
-                '- INTERNAL -> WEB_SERVERS',
-                'IP: 10.0.0.5',
-                'IP: 10.0.1.10',
-            ],
+            self.run_cgrep('-g', '10.0.0.5', '10.0.1.10'),
+            (
+                [
+                    'IP: 10.0.0.5',
+                    '  INTERNAL',
+                    '+ INTERNAL -> MGMT',
+                    '- INTERNAL -> WEB_SERVERS',
+                    '',
+                    'IP: 10.0.1.10',
+                    '  INTERNAL',
+                    '+ INTERNAL -> WEB_SERVERS',
+                    '- INTERNAL -> MGMT',
+                ],
+                0,
+            ),
         )
-        self.assertEqual(exit_code, 0)
 
     def test_obj(self):
         self.assertEqual(
