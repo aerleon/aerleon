@@ -299,6 +299,7 @@ def check_encapsulated(obj_type, first_obj, second_obj, db):
         # list[0] returned by get_nets
         first = get_nets([first_obj], db)[0][1]
         second = get_nets([second_obj], db)[0][1]
+        return all(_covered(obj, second) for obj in first)
 
     elif obj_type == 'service':
         first = get_ports([first_obj], db)[0][1]

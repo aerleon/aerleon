@@ -191,7 +191,6 @@ class CgrepTest(absltest.TestCase):
         self.assertIn('Union of MGMT and INTERNAL:', lines)
         self.assertEqual(exit_code, 0)
 
-    @unittest.expectedFailure
     def test_cmp_containment(self):
         lines, _ = self.run_cgrep('-c', 'MGMT', 'INTERNAL')
 
