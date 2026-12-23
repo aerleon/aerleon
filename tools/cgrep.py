@@ -375,58 +375,58 @@ def group_diff(options, db):
 
 
 def get_ip_parents(ip, db):
-    """Gets a list of all network objects that include an IP.
+    """Gets every parent chain through which a network token includes an IP.
+
+    A chain is a path of tokens, each a child of the one before it, whose last
+    token has a literal entry containing the IP.
 
     Args:
       ip: the IP we're looking for the parents of
       db: network and service definitions
 
     Returns:
-      results: a list of all groups that include the IP, in the format:
-                       [("Group", ["networks", "matched"]), (etc)]
+      results: a list of (chain, matching networks) tuples, such as
+               ('PARENT -> CHILD', ['10.0.0.0/8']), ordered by longest matching
+               prefix, then fewest hops, then chain text
     """
-    results = []
-    rval = db.GetIpParents(ip)
-    for v in rval:
-        nested = db.GetNetParents(v)
-        prefix_and_nets = get_nets_and_highest_prefix(ip, v, db)
-        if nested:
-            for n in nested:
-                results.append((f'{n} -> {v}', prefix_and_nets))
-        else:
-            results.append((v, prefix_and_nets))
-    # sort the results by prefix length descending
-    results = sorted(results, key=lambda x: x[1][0], reverse=True)
-    # strip out the no longer needed prefix lengths before handing off
-    for index, group in enumerate(results):
-        results[index] = (group[0], group[1][1])
-    return results
+    addr = nacaddr.IP(ip)
+    matches = {token: _matching_literals(addr, token, db) for token in db.networks}
+    found = []
+    # walk every path downwards from every token
+    paths = [[token] for token in db.networks]
+    while paths:
+        path = paths.pop()
+        nets = matches[path[-1]]
+        if nets:
+            longest_prefix = max(net.prefixlen for net in nets)
+            chain = ' -> '.join(path)
+            found.append((-longest_prefix, len(path), chain, [str(net) for net in nets]))
+        for child in db.GetNetChildren(path[-1]):
+            # skip undefined references, and guard against definition cycles
+            if child in db.networks and child not in path:
+                paths.append(path + [child])
+    return [(chain, nets) for _, _, chain, nets in sorted(found)]
 
 
-def get_nets_and_highest_prefix(ip, net_group, db):
-    """Find the highest prefix length in all networks given it contains the IP.
+def _matching_literals(addr, token, db):
+    """Gets the addresses written in a token itself which contain an address.
 
     Args:
-      ip: the IP address contained in net_group
-      net_group: the name of the network object we'll be looking through
+      addr: a nacaddr IPv4 or IPv6 object
+      token: the name of a network object
       db: network and service definitions
 
     Returns:
-      highest_prefix_length, networks as tuple
-        highest_prefix_length : the longest prefix length found,
-        networks : network objects
+      A list of nacaddr objects, in definition order. Nested tokens are not followed.
     """
-    highest_prefix_length = 0
-    networks = []
-    ip = nacaddr.IP(ip)
-    # loop through all the networks in the net_group
-    for net in get_nets([net_group], db)[0][1]:
-        # find the highest prefix length for the networks that contain the IP
-        if ip.subnet_of(net):
-            networks.append(str(net))
-            if net.prefixlen > highest_prefix_length:
-                highest_prefix_length = net.prefixlen
-    return highest_prefix_length, networks
+    nets = []
+    for item in db.networks[token].items:
+        try:
+            nets.append(nacaddr.IP(item.split('#')[0].strip(), strict=False))
+        except ValueError:
+            # a reference to another token
+            continue
+    return [net for net in nets if _covered(addr, [net])]
 
 
 def get_nets(objects, db):

@@ -124,14 +124,15 @@ class CgrepTest(absltest.TestCase):
 
     # Pins of today's output.
 
-    def test_ip(self):
+    def test_ip_parent_own_and_child(self):
         self.assertEqual(
             self.run_cgrep('-i', '10.0.0.5'),
             (
                 [
                     'Results for IP: 10.0.0.5',
-                    "INTERNAL  ['10.0.0.0/24', '10.0.0.0/8']",
+                    "MGMT  ['10.0.0.0/24']",
                     "INTERNAL -> MGMT  ['10.0.0.0/24']",
+                    "INTERNAL  ['10.0.0.0/8']",
                 ],
                 0,
             ),
@@ -151,12 +152,16 @@ class CgrepTest(absltest.TestCase):
                     'IP: 10.0.0.5',
                     '  INTERNAL',
                     '+ INTERNAL -> MGMT',
+                    '+ MGMT',
                     '- INTERNAL -> WEB_SERVERS',
+                    '- WEB_SERVERS',
                     '',
                     'IP: 10.0.1.10',
                     '  INTERNAL',
                     '+ INTERNAL -> WEB_SERVERS',
+                    '+ WEB_SERVERS',
                     '- INTERNAL -> MGMT',
+                    '- MGMT',
                 ],
                 0,
             ),
@@ -241,10 +246,12 @@ class CgrepTest(absltest.TestCase):
                 'IP: 10.0.0.5',
                 '+ INTERNAL',
                 '+ INTERNAL -> MGMT',
+                '+ MGMT',
                 '',
                 'IP: 192.0.2.1',
                 '- INTERNAL',
                 '- INTERNAL -> MGMT',
+                '- MGMT',
             ],
         )
 
@@ -268,7 +275,6 @@ class CgrepTest(absltest.TestCase):
 
         self.assertEqual(lines, ['10.0.0.5 is in MGMT', '10.0.1.10 is _not_ in MGMT'])
 
-    @unittest.expectedFailure
     def test_ip_parent_chains(self):
         lines, _ = self.run_cgrep('-i', '100.64.1.5')
 
@@ -282,11 +288,35 @@ class CgrepTest(absltest.TestCase):
             ],
         )
 
-    @unittest.expectedFailure
     def test_ipv6_lookup(self):
         lines, _ = self.run_cgrep('-i', 'fe80::1')
 
         self.assertEqual(lines, ['Results for IP: fe80::1', "LINKLOCAL  ['fe80::/10']"])
+
+    def test_ipv6_loopback(self):
+        lines, _ = self.run_cgrep('-i', '::1')
+
+        self.assertEqual(lines, ['Results for IP: ::1', "LOOPBACK6  ['::1/128']"])
+
+    def test_ip_parent_two_paths(self):
+        lines, _ = self.run_cgrep('-i', '100.65.0.1')
+
+        chains = [
+            'SHARED',
+            'LEFT -> SHARED',
+            'RIGHT -> SHARED',
+            'DIAMOND -> LEFT -> SHARED',
+            'DIAMOND -> RIGHT -> SHARED',
+        ]
+        self.assertEqual(
+            lines,
+            ['Results for IP: 100.65.0.1'] + [f"{chain}  ['100.65.0.0/16']" for chain in chains],
+        )
+
+    def test_ip_in_no_token(self):
+        lines, _ = self.run_cgrep('-i', '203.0.113.1')
+
+        self.assertEqual(lines, ['Results for IP: 203.0.113.1'])
 
 
 if __name__ == '__main__':
