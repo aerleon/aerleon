@@ -468,6 +468,7 @@ class Term:
         self.packet_length = None
         self.fragment_offset = None
         self.hop_limit = None
+        self.ip_options = []
         self.icmp_type = []
         self.icmp_code = []
         self.ether_type = []
@@ -940,6 +941,8 @@ class Term:
             return False
         if self.hop_limit != other.hop_limit:
             return False
+        if sorted(self.ip_options) != sorted(other.ip_options):
+            return False
         if sorted(self.icmp_type) != sorted(other.icmp_type):
             return False
         if sorted(self.icmp_code) != sorted(other.icmp_code):
@@ -1174,6 +1177,8 @@ class Term:
                     self.destination_prefix_except.append(x.value)
                 elif x.var_type is VarType.ETHER_TYPE:
                     self.ether_type.append(x.value)
+                elif x.var_type is VarType.IP_OPTIONS:
+                    self.ip_options.append(str(x.value))
                 elif x.var_type is VarType.TRAFFIC_TYPE:
                     self.traffic_type.append(x.value)
                 elif x.var_type is VarType.PRECEDENCE:
@@ -1661,6 +1666,7 @@ class VarType:
     DZONE = 66
     SOURCE_FQDN = 67
     DESTINATION_FQDN = 68
+    IP_OPTIONS = 71
 
     def __init__(self, var_type: int, value: Any) -> None:
         self.var_type = var_type
@@ -1852,6 +1858,7 @@ tokens = (
     'FORWARDING_CLASS_EXCEPT',
     'FRAGMENT_OFFSET',
     'HOP_LIMIT',
+    'IP_OPTIONS',
     'APPLY_GROUPS',
     'APPLY_GROUPS_EXCEPT',
     'HEADER',
@@ -1941,6 +1948,7 @@ reserved = {
     'fragment-offset': 'FRAGMENT_OFFSET',
     'hex': 'HEX',
     'hop-limit': 'HOP_LIMIT',
+    'ip-options': 'IP_OPTIONS',
     'apply-groups': 'APPLY_GROUPS',
     'apply-groups-except': 'APPLY_GROUPS_EXCEPT',
     'header': 'HEADER',
@@ -2127,6 +2135,7 @@ def p_term_spec(p: YaccProduction) -> None:
     | term_spec forwarding_class_except_spec
     | term_spec fragment_offset_spec
     | term_spec hop_limit_spec
+    | term_spec ip_options_spec
     | term_spec icmp_type_spec
     | term_spec icmp_code_spec
     | term_spec interface_spec
@@ -2439,6 +2448,13 @@ def p_ether_type_spec(p: YaccProduction) -> None:
     p[0] = []
     for proto in p[4]:
         p[0].append(VarType(VarType.ETHER_TYPE, proto))
+
+
+def p_ip_options_spec(p: YaccProduction) -> None:
+    """ip_options_spec : IP_OPTIONS ':' ':' strings_or_ints"""
+    p[0] = []
+    for opt in p[4]:
+        p[0].append(VarType(VarType.IP_OPTIONS, opt))
 
 
 def p_traffic_type_spec(p: YaccProduction) -> None:
