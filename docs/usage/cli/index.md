@@ -46,71 +46,11 @@ In the config file, `ignore_directories` is a YAML list. `aclgen` accepts `verbo
 
 ### Examples
 
-#### Examples Folder Structure
+The examples below use the _[example project](example.md)_.
 
-These examples use a project that keeps its policies and definitions under `acl/`, rather than in the default `./policies` and `./def`. Every command runs from the top of the project:
+??? example "Example project"
 
-```text
-.
-├── aerleon.yml
-├── ci.yml
-└── acl
-    ├── def
-    │   └── naming.yaml
-    └── policies
-        ├── pol
-        │   └── edge-inbound.yaml
-        └── site-a
-            └── pol
-                └── core.yaml
-```
-
-#### Example Configuration Files
-
-This `aerleon.yml` tells the tools where the project's files are, and sends `aclgen` output to `out/`:
-
-```yaml title="aerleon.yml"
-base_directory: ./acl/policies
-definitions_directory: ./acl/def
-output_directory: ./out
-```
-
-This `ci.yml` changes only the output directory to `build/` and turns on `optimize`:
-
-```yaml title="ci.yml"
-output_directory: ./build
-optimize: true
-```
-
-#### Example Policies
-
-```yaml title="acl/policies/pol/edge-inbound.yaml"
-filters:
-  - header:
-      targets:
-        cisco: edge-inbound
-        juniper: edge-inbound
-    terms:
-      - name: allow-web
-        destination-address: INTERNAL
-        protocol: tcp
-        destination-port: HTTPS
-        action: accept
-```
-
-```yaml title="acl/policies/site-a/pol/core.yaml"
-filters:
-  - header:
-      targets:
-        cisco: core
-        juniper: core
-    terms:
-      - name: allow-ssh
-        source-address: INTERNAL
-        protocol: tcp
-        destination-port: SSH
-        action: accept
-```
+    --8<-- "docs/usage/cli/example.md:example-project"
 
 === "Project settings"
 
@@ -123,6 +63,8 @@ filters:
     ```title="output"
     out/edge-inbound.acl
     out/edge-inbound.jcl
+    out/lab/internet.acl
+    out/lab/test.acl
     out/site-a/core.acl
     out/site-a/core.jcl
     ```
@@ -138,6 +80,8 @@ filters:
     ```title="output"
     staging/edge-inbound.acl
     staging/edge-inbound.jcl
+    staging/lab/internet.acl
+    staging/lab/test.acl
     staging/site-a/core.acl
     staging/site-a/core.jcl
     ```
@@ -155,6 +99,8 @@ filters:
     ```title="output"
     build/edge-inbound.acl
     build/edge-inbound.jcl
+    build/lab/internet.acl
+    build/lab/test.acl
     build/site-a/core.acl
     build/site-a/core.jcl
     ```
@@ -167,7 +113,10 @@ filters:
     `aclcheck` reads `base_directory` and `definitions_directory` from the same `aerleon.yml`, so it finds the definitions in `acl/def` without `--definitions_directory`. This checks HTTPS traffic to an internal host at `10.1.1.1`:
 
     ```bash title="input"
-    aclcheck --policy-file acl/policies/pol/edge-inbound.yaml --destination 10.1.1.1 --protocol tcp --dport 443
+    aclcheck --policy-file acl/policies/pol/edge-inbound.yaml \
+             --destination 10.1.1.1 \
+             --protocol tcp \
+             --dport 443
     ```
 
     ```title="output"

@@ -6,6 +6,8 @@ Tested with pol2yaml 1.2.1.
 
 ## Flags
 
+<div class="flag-table" markdown>
+
 | Flag | Default | Description |
 | ---- | ------- | ----------- |
 | `--base_directory` | `./policies` | Convert the `.pol` and `.inc` files in this directory and its subdirectories. The original files are left in place. |
@@ -16,151 +18,248 @@ Tested with pol2yaml 1.2.1.
 | `--no_fix_include` | `false` | Keep the `.inc` extension in include file names. Without it, `.inc` becomes `.yaml` in the output. The usage line of `--help` spells this `--no-fix-include`, which is silently ignored. |
 | `-s`, `--sanity_check` | `false` | Run `aclgen` on both the original and the YAML files and compare the results. Needs Aerleon or `pipx`. An `aclgen` error is not reported: if `aclgen` writes nothing for both sets of files, the check still passes. If it fails on only one set, the outputs differ and the check fails. |
 
+</div>
+
 `base_directory` and `definitions_directory` can also be set in `aerleon.yml`; `pol2yaml` reads no other keys from it. See _[Configuration file](index.md#configuration-file)_.
 
-## Examples
+## Migrating a Capirca project
 
-=== "Migrating a Capirca project"
+This walkthrough converts a small Capirca-format project to YAML, checks that `aclgen` output is unchanged, and removes the original files. The _[shared example project](example.md)_ is already YAML, so this page uses its own. Every output below was pasted from a real run.
 
-    This walkthrough converts a small Capirca-style project to YAML and checks that the output is unchanged. Every output block below was pasted from a real run.
+### Starting project
 
-    1. **Starting layout.** The project has two definitions files, one policy and one include:
+`aerleon.yml` tells both `pol2yaml` and `aclgen` where the files are. Commands run from the folder that holds it.
 
-        ```
-        def/NETWORK.net
-        def/SERVICES.svc
-        policies/includes/default-deny.inc
-        policies/pol/edge-inbound.pol
-        aerleon.yml
-        ```
+=== "Folder Structure"
 
-        `def/NETWORK.net`:
+    ```text
+    .
+    ├── aerleon.yml
+    ├── def
+    │   ├── NETWORK.net
+    │   └── SERVICES.svc
+    └── policies
+        ├── includes
+        │   └── default-deny.inc
+        └── pol
+            └── edge-inbound.pol
+    ```
 
-        ```
-        MGMT = 10.0.0.0/24
-               192.168.10.0/24
-        ```
+=== "aerleon.yml"
 
-        `def/SERVICES.svc`:
+    ```yaml title="aerleon.yml"
+    base_directory: ./policies
+    definitions_directory: ./def
+    ```
 
-        ```
-        SSH = 22/tcp
-        ```
+The service, network, and policy files:
 
-        `policies/includes/default-deny.inc`:
+=== "NETWORK.net"
 
-        ```
-        term default-deny {
-          action:: deny
-        }
-        ```
+    ```text title="def/NETWORK.net"
+    MGMT = 10.0.0.0/24
+            192.168.10.0/24
+    ```
 
-        `policies/pol/edge-inbound.pol`:
+=== "SERVICES.svc"
 
-        ```
-        header {
-          target:: cisco edge-inbound extended
-          target:: juniper edge-inbound inet
-        }
+    ```text title="def/SERVICES.svc"
+    SSH = 22/tcp
+    HTTPS = 443/tcp
+    ```
 
-        term allow-ssh {
-          comment:: "Allow SSH from management."
-          source-address:: MGMT
-          protocol:: tcp
-          destination-port:: SSH
-          action:: accept
-        }
+=== "default-deny.inc"
 
-        #include 'includes/default-deny.inc'
-        ```
+    ```text title="policies/includes/default-deny.inc"
+    term default-deny {
+      action:: deny
+    }
+    ```
 
-    2. **Configure the directories.** `aerleon.yml` tells both `pol2yaml` and `aclgen` where to look:
+=== "edge-inbound.pol"
 
-        ```yaml
-        base_directory: ./policies
-        definitions_directory: ./def
-        ```
+    ```text title="policies/pol/edge-inbound.pol"
+    header {
+      target:: cisco edge-inbound extended
+      target:: juniper edge-inbound inet
+    }
 
-    3. **Convert and sanity-check.** `-s` runs `aclgen` on the original files and on the YAML files and compares the results. To do this it tries several ways to run `aclgen`, including `python3 -m aerleon`, then `python3 -m pipx run aerleon`, then `aclgen`, and uses the first that works.
+    term allow-mgmt {
+      comment:: "Allow SSH and HTTPS from management."
+      source-address:: MGMT
+      protocol:: tcp
+      destination-port:: SSH HTTPS
+      action:: accept
+    }
 
-        ```
-        $ npx --yes pol2yaml@1.2.1 -s
-        Converting policies/pol/edge-inbound.pol
-        Converting policies/includes/default-deny.inc
-        Converting def/SERVICES.svc
-        Converting def/NETWORK.net
-        Running sanity check...
-        Running original files through aclgen...
-        Running YAML files through aclgen...
-        Comparing aclgen outputs...
-        Sanity check passed
-        ```
+    #include 'includes/default-deny.inc'
+    ```
 
-        The original files are left in place, and each YAML file is written next to its source.
+### Converting
 
-    4. **Review the generated YAML.** The `.inc` include became `include: includes/default-deny.yaml`: the file name now ends in `.yaml`. See _[Policy File Spec](../../reference/policy_files.md#includes)_ and _[Definitions Spec](../../reference/definitions.md)_ for the formats.
+`-s` runs `aclgen` on the original files and on the YAML files and compares the results. To run `aclgen` it tries `python3 -m aerleon`, then `python3 -m pipx run aerleon`, then `aclgen`, and uses the first that works.
 
-        `def/NETWORK.yaml`:
+```bash title="input"
+npx --yes pol2yaml@1.2.1 -s
+```
 
-        ```yaml
-        networks:
-          MGMT:
-            values:
-              - address: 10.0.0.0/24
-              - address: 192.168.10.0/24
-        ```
+```bash title="output"
+Converting policies/pol/edge-inbound.pol
+Converting policies/includes/default-deny.inc
+Converting def/SERVICES.svc
+Converting def/NETWORK.net
+Running sanity check...
+Running original files through aclgen...
+Running YAML files through aclgen...
+Comparing aclgen outputs...
+Sanity check passed
+```
 
-        `def/SERVICES.yaml`:
+The original files are left in place, and each YAML file is written next to its source. The include in `edge-inbound.yaml` now names `includes/default-deny.yaml`. See _[Policy File Spec](../../reference/policy_files.md#includes)_ and _[Definitions Spec](../../reference/definitions.md)_ for the formats.
 
-        ```yaml
-        services:
-          SSH:
-            - port: 22
-              protocol: tcp
-        ```
+=== "NETWORK.yaml"
 
-        `policies/includes/default-deny.yaml`:
+    ```yaml title="def/NETWORK.yaml"
+    networks:
+      MGMT:
+        values:
+          - address: 10.0.0.0/24
+          - address: 192.168.10.0/24
+    ```
 
-        ```yaml
+=== "SERVICES.yaml"
+
+    ```yaml title="def/SERVICES.yaml"
+    services:
+      SSH:
+        - port: 22
+          protocol: tcp
+      HTTPS:
+        - port: 443
+          protocol: tcp
+    ```
+
+=== "default-deny.yaml"
+
+    ```yaml title="policies/includes/default-deny.yaml"
+    terms:
+      - name: default-deny
+        action: deny
+    ```
+
+=== "edge-inbound.yaml"
+
+    ```yaml title="policies/pol/edge-inbound.yaml"
+    filters:
+      - header:
+          targets:
+            cisco: edge-inbound extended
+            juniper: edge-inbound inet
         terms:
-          - name: default-deny
-            action: deny
-        ```
+          - name: allow-mgmt
+            comment: |-
+              Allow SSH and HTTPS from management.
+            source-address: MGMT
+            protocol: tcp
+            destination-port: SSH HTTPS
+            action: accept
+          - include: includes/default-deny.yaml
+    ```
 
-        `policies/pol/edge-inbound.yaml`:
+### Removing the originals
 
-        ```yaml
-        filters:
-          - header:
-              targets:
-                cisco: edge-inbound extended
-                juniper: edge-inbound inet
-            terms:
-              - name: allow-ssh
-                comment: |-
-                  Allow SSH from management.
-                source-address: MGMT
-                protocol: tcp
-                destination-port: SSH
-                action: accept
-              - include: includes/default-deny.yaml
-        ```
+Delete the `.pol`, `.inc`, `.net` and `.svc` files once you are happy with the YAML. Then `aclgen` writes the Cisco and Juniper files to the working directory:
 
-    5. **Remove the originals.** Delete the `.pol`, `.inc`, `.net` and `.svc` files once you are happy with the YAML.
+```bash title="input"
+aclgen
+```
 
-        !!! warning
-            Do not leave both formats in `def/`. Aerleon reads the `.net` and `.yaml` definitions together, finds `MGMT` defined twice, and stops. The last lines of the `aclgen` error are:
+```bash title="output"
+… --> policies/pol (1 pol files found)
+… writing 2 files to disk...
+… writing file: edge-inbound.jcl
+… writing file: edge-inbound.acl
+```
 
-            ```
-            aerleon.lib.naming.NamespaceCollisionError:
-            Multiple definitions found for network: MGMT
-            ```
+!!! warning "Don't keep both formats"
+    Aerleon reads `.net` and `.yaml` definitions together. With both in `def/`, it finds `MGMT` defined twice and stops. The `aclgen` error ends with:
 
-            Do not leave both the `.pol` and the converted `.yaml` policy in `pol/` either. `aclgen` raises no error: it renders both files, which write to the same output names, so one set of output files silently overwrites the other. With `edge-inbound.pol` and `edge-inbound.yaml` both present, `aclgen` reports `2 pol files found` and `writing 4 files to disk`, but only `edge-inbound.acl` and `edge-inbound.jcl` result.
+    ```bash title="output"
+    aerleon.lib.naming.NamespaceCollisionError:
+    Multiple definitions found for network: MGMT
+    ```
 
-    6. **Run `aclgen`.** With only the YAML files left, `aclgen` succeeds and writes the Cisco and Juniper files to the working directory:
+    A `.pol` policy and its converted `.yaml` raise no error. `aclgen` renders both, which write to the same output names, so one set of files silently overwrites the other. With both copies of `edge-inbound` present, `aclgen` reports `2 pol files found` and `writing 4 files to disk`, but only `edge-inbound.acl` and `edge-inbound.jcl` result.
 
-        ```
-        ./edge-inbound.acl
-        ./edge-inbound.jcl
-        ```
+### Other options
+
+Each example starts from the _[starting project](#starting-project)_.
+
+=== "Directories"
+
+    Without `aerleon.yml`, name the input directories on the command line. `--output_directory` writes the YAML files to a separate tree and leaves the source folders untouched:
+
+    ```bash title="input"
+    npx --yes pol2yaml@1.2.1 \
+        --base_directory policies \
+        --definitions_directory def \
+        --output_directory out
+    ```
+
+    ```bash title="output"
+    out/def/NETWORK.yaml
+    out/def/SERVICES.yaml
+    out/policies/includes/default-deny.yaml
+    out/policies/pol/edge-inbound.yaml
+    ```
+
+=== "One item per line"
+
+    `--no_collapse` writes every list in policy files with one item per line. Compare `destination-port` with the _[default output](#converting-edge-inboundyaml)_:
+
+    ```bash title="input"
+    npx --yes pol2yaml@1.2.1 --no_collapse
+    ```
+
+    ```yaml title="policies/pol/edge-inbound.yaml"
+    filters:
+      - header:
+          targets:
+            cisco: edge-inbound extended
+            juniper: edge-inbound inet
+        terms:
+          - name: allow-mgmt
+            comment: |-
+              Allow SSH and HTTPS from management.
+            source-address: MGMT
+            protocol: tcp
+            destination-port:
+              - SSH
+              - HTTPS
+            action: accept
+          - include: includes/default-deny.yaml
+    ```
+
+    Definition files are written the same way with or without it.
+
+=== "Keeping .inc names"
+
+    `--no_fix_include` leaves the include name as it was:
+
+    ```bash title="input"
+    npx --yes pol2yaml@1.2.1 --no_fix_include
+    ```
+
+    The include is still converted to `default-deny.yaml`, but `edge-inbound.yaml` now has:
+
+    ```yaml title="edge-inbound.yaml"
+          - include: includes/default-deny.inc
+    ```
+
+    `aclgen` refuses an include that is not YAML, even while the original `.inc` file is still there. Rename the include in your policies before running `aclgen`. The error ends with:
+
+    ```bash title="output"
+    aerleon.lib.yaml.PolicyTypeError: Policy include source
+    includes/default-deny.inc must end in ".yaml" or ".yml".
+    File=policies/pol/edge-inbound.yaml, Line=14.
+    ```

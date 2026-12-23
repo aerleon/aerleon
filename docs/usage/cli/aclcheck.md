@@ -4,6 +4,8 @@
 
 ## Flags
 
+<div class="flag-table" markdown>
+
 | Flag | Default | Description |
 | ---- | ------- | ----------- |
 | `-p`, `--policy-file`, `--policy_file` | — | The policy file to check. Required. |
@@ -21,24 +23,73 @@
 | `--icmp-code`, `--icmp_code` | — | ICMP code of the packet, a number. Terms whose `icmp-code` does not include it are skipped. `--icmp-code 0` is currently ignored, so terms are not filtered by code. |
 | `--tcp-flags`, `--tcp_flags` | — | Comma-separated TCP flags set on the packet, such as `syn,ack`. Only used with `--proto tcp`; otherwise ignored. Terms whose flag options the packet does not satisfy are skipped (see _[Reading the output](#reading-the-output)_). |
 
+</div>
+
 `base_directory` and `definitions_directory` can also be set in `aerleon.yml`. See _[Configuration file](index.md#configuration-file)_.
 
 ## Reading the output
 
-The output shows the terms in the policy that match the specified traffic and the action (for example `accept`, `deny`, `next`) taken by those terms.
+For each filter in the policy, `aclcheck` prints the filter name, then the terms that match the packet in policy order, each followed by its action. The list stops at the first definite match, because the ACL never reaches the terms after it. Any term listed before that one is a possible match, or a term whose action is `next`.
 
-A term marked "possible match" might apply but can't be confirmed from the arguments given. The bracketed list gives the reasons: in the _[Basic example](#examples)_, `tcp-est` means the term only accepts established TCP traffic (replies), and without `--tcp-flags` the check can't tell whether the packet belongs to an established connection. The other reasons are `source-ip` or `destination-ip` (only part of the given network matched the term), `first-frag`, `frag-offset`, `packet-length`, `est`, `ip-opts`, `ttl` and `hop-limit`. A term with no reasons is a definite match.
+A possible match is marked `(possible match)` and its action reads `<action> if [<reasons>]`. The reasons are what the arguments given can't settle:
 
-Without `--icmp-type`, `icmp-type` is not evaluated and a term matches whatever its `icmp-type`. `--tcp-flags` is only used when `--proto tcp` is also given. With any other protocol, including the default `any`, it is ignored without a message, so a term can be reported as a definite match even though the flags don't satisfy it: `--tcp-flags fin` on its own still matches a term with `option: syn`. With `--proto tcp --tcp-flags`, a flag option (`syn`, `ack`, `rst`, `fin`, `psh`, `urg`) requires that flag to be set; `initial` and `tcp-initial` require `syn` set with `ack`, `rst` and `fin` clear; and `tcp-established` (and `established` for a TCP packet) require `ack` set, or `rst` set with `syn`, `fin` and `ack` clear. Without `--tcp-flags`, or without `--proto tcp`, these options are not evaluated and `tcp-established` is reported as a possible match.
+| Reason | The term |
+| ------ | -------- |
+| `source-ip`, `destination-ip` | Matches only part of the network given with `--source` or `--destination`. |
+| `tcp-est`, `est` | Uses `option: tcp-established` or `option: established`, so it only matches replies. Give `--protocol tcp` and `--tcp-flags` to settle it. |
+| `first-frag`, `frag-offset`, `packet-length` | Matches on fragmentation or packet length, which a check can't express. |
+| `ip-opts`, `ttl`, `hop-limit` | Matches on IP options, TTL or hop limit, which a check can't express. |
+
+The _[Examples](#examples)_ show each kind of result.
+
+### TCP flags and ICMP
+
+With `--protocol tcp --tcp-flags`, a term's flag options are checked against the flags given:
+
+- A flag option (`syn`, `ack`, `rst`, `fin`, `psh`, `urg`) requires that flag to be set.
+- `initial` and `tcp-initial` require `syn` set with `ack`, `rst` and `fin` clear.
+- `tcp-established`, and `established` for a TCP packet, require `ack` set, or `rst` set with `syn`, `fin` and `ack` clear.
+
+!!! warning "`--tcp-flags` needs `--protocol tcp`"
+    With any other protocol, including the default `any`, `--tcp-flags` is ignored without a message. A term can then be reported as a definite match even though the flags don't satisfy it: `--tcp-flags fin` on its own still matches a term with `option: syn`.
+
+Without `--icmp-type`, `icmp-type` is not evaluated and a term matches whatever its `icmp-type`.
 
 ## Examples
 
-=== "Basic"
+The examples below use `acl/policies/lab/pol/internet.yaml` from the _[example project](example.md)_ and run from its top folder, so `aerleon.yml` tells `aclcheck` where the definitions are.
 
-    From the repository root, check whether the sample Cisco policy allows traffic from `192.168.1.10` to `10.0.0.1` on TCP port `80`:
+??? example "Example project"
+
+    --8<-- "docs/usage/cli/example.md:example-project"
+
+=== "Definite match"
+
+    DNS to `8.8.8.8` matches `accept-to-honestdns`. It is a definite match, so the list stops there:
 
     ```bash
-    aclcheck --policy-file ./policies/pol/sample_cisco_lab_yaml.yaml --source 192.168.1.10 --destination 10.0.0.1 --protocol tcp --dport 80
+    aclcheck --policy-file acl/policies/lab/pol/internet.yaml \
+             --destination 8.8.8.8 \
+             --protocol udp \
+             --dport 53
+    ```
+
+    ```
+      filter: allowtointernet
+              term: accept-to-honestdns
+                    accept
+    ```
+
+=== "Possible match"
+
+    TCP from `192.168.1.10` to `10.0.0.1` on port `80` might be a reply. `accept-tcp-replies` accepts it only if it is (`tcp-est`); if not, `deny-to-internal` denies it:
+
+    ```bash
+    aclcheck --policy-file acl/policies/lab/pol/internet.yaml \
+             --source 192.168.1.10 \
+             --destination 10.0.0.1 \
+             --protocol tcp \
+             --dport 80
     ```
 
     ```
@@ -49,13 +100,66 @@ Without `--icmp-type`, `icmp-type` is not evaluated and a term matches whatever 
                     deny
     ```
 
-=== "Detailed"
+=== "TCP flags"
 
-    From the repository root, check UDP traffic from `10.1.1.1`, source port `12345`, to port `53` in `172.16.1.0/24`, naming the definitions directory explicitly:
+    Giving the packet's flags settles the possible match. A reply has `ack` set, so `accept-tcp-replies` accepts it:
 
     ```bash
-    aclcheck --policy-file ./policies/pol/sample_cisco_lab_yaml.yaml \
-             --definitions-directory ./def \
+    aclcheck --policy-file acl/policies/lab/pol/internet.yaml \
+             --destination 10.0.0.1 \
+             --protocol tcp \
+             --dport 80 \
+             --tcp-flags ack
+    ```
+
+    ```
+      filter: allowtointernet
+              term: accept-tcp-replies
+                    accept
+    ```
+
+    A new connection has only `syn` set, so it falls through to `deny-to-internal`:
+
+    ```bash
+    aclcheck --policy-file acl/policies/lab/pol/internet.yaml \
+             --destination 10.0.0.1 \
+             --protocol tcp \
+             --dport 80 \
+             --tcp-flags syn
+    ```
+
+    ```
+      filter: allowtointernet
+              term: deny-to-internal
+                    deny
+    ```
+
+=== "Part of a network"
+
+    `10.0.0.0/7` is wider than `INTERNAL`, so `deny-to-internal` matches only part of it (`destination-ip`). The rest of the network reaches `default-permit`:
+
+    ```bash
+    aclcheck --policy-file acl/policies/lab/pol/internet.yaml \
+             --destination 10.0.0.0/7 \
+             --protocol udp \
+             --dport 80
+    ```
+
+    ```
+      filter: allowtointernet
+              term: deny-to-internal (possible match)
+                    deny if ['destination-ip']
+              term: default-permit
+                    accept
+    ```
+
+=== "Detailed"
+
+    Check UDP traffic from `10.1.1.1`, source port `12345`, to port `53` in `172.16.1.0/24`, naming the definitions directory explicitly:
+
+    ```bash
+    aclcheck --policy-file acl/policies/lab/pol/internet.yaml \
+             --definitions-directory acl/def \
              --source 10.1.1.1 \
              --destination 172.16.1.0/24 \
              --protocol udp \

@@ -8,6 +8,8 @@ Results from `-i`, `-t` and `-g` are log lines on stderr, prefixed `INFO:root:`.
 
 ## Flags
 
+<div class="flag-table" markdown>
+
 | Flag | Default | Description |
 | ---- | ------- | ----------- |
 | `-d`, `--def`, `--definitions_directory` | `./def` | Directory of network and service definition files. Subdirectories are not searched. Not read from `aerleon.yml`. |
@@ -19,55 +21,61 @@ Results from `-i`, `-t` and `-g` are log lines on stderr, prefixed `INFO:root:`.
 | `-s`, `--svc` | — | List the ports in each given service token. Takes one or more. |
 | `-p`, `--port` | — | List the service tokens that contain a port and protocol, given as `PORT PROTO`. |
 
+</div>
+
 `-c`, `-g`, `-o`, `-s` and `-p` are mutually exclusive: use one of them at a time. `-i` is used on its own or with `-t`, not with any of those five.
 
-!!! warning
+!!! bug "Known Issue"
     `cgrep -c` currently fails with `AttributeError: 'list' object has no attribute 'version'` for every pair of tokens.
 
-## Example definitions
-
-The examples on this page run from a directory whose `def/` subdirectory holds this file. See the _[Definitions Spec](../../reference/definitions.md)_ for the file format.
-
-```yaml
-networks:
-  MGMT:
-    values:
-      - address: 10.0.0.0/24
-      - address: 192.168.10.0/24
-  WEB_SERVERS:
-    values:
-      - address: 10.0.1.10/32
-        comment: web1
-      - address: 10.0.1.11/32
-        comment: web2
-  INTERNAL:
-    values:
-      - name: MGMT
-      - name: WEB_SERVERS
-      - address: 10.0.0.0/8
-services:
-  SSH:
-    - port: 22
-      protocol: tcp
-  HTTP:
-    - port: 80
-      protocol: tcp
-  HTTPS:
-    - port: 443
-      protocol: tcp
-  WEB:
-    - name: HTTP
-    - name: HTTPS
-```
-
 ## Examples
+
+The examples below use the definitions in the _[example project](example.md)_ and run from its top folder. `cgrep` doesn't read `aerleon.yml`, so every command names the definitions directory with `-d acl/def`. See the _[Definitions Spec](../../reference/definitions.md)_ for the file format.
+
+??? example "Example project"
+
+    --8<-- "docs/usage/cli/example.md:example-project"
+
+### Listing
+
+=== "List a network token's addresses"
+
+    List the addresses in `WEB_SERVERS`:
+
+    ```bash
+    cgrep -d acl/def -o WEB_SERVERS
+    ```
+
+    ```
+    INFO:root:WEB_SERVERS:
+    ['10.0.1.10/32',
+     '10.0.1.11/32']
+    INFO:root:
+    ```
+
+=== "List a service token's ports"
+
+    List the ports in `WEB`:
+
+    ```bash
+    cgrep -d acl/def -s WEB
+    ```
+
+    ```
+    INFO:root:WEB:
+    ['443/tcp',
+     '80/tcp']
+    INFO:root:
+    ```
+
+### Matching
 
 === "Which tokens contain an IP"
 
     List every token that contains `10.0.1.10`, with the path through the tokens that include it:
 
     ```bash
-    cgrep -i 10.0.1.10
+    cgrep -d acl/def -i 10.0.1.10
     ```
 
     ```
@@ -82,7 +90,7 @@ services:
     Ask whether `10.0.1.10` is in `WEB_SERVERS`, and then whether it is in `MGMT`:
 
     ```bash
-    cgrep -i 10.0.1.10 -t WEB_SERVERS
+    cgrep -d acl/def -i 10.0.1.10 -t WEB_SERVERS
     ```
 
     ```
@@ -91,7 +99,7 @@ services:
     ```
 
     ```bash
-    cgrep -i 10.0.1.10 -t MGMT
+    cgrep -d acl/def -i 10.0.1.10 -t MGMT
     ```
 
     ```
@@ -99,12 +107,29 @@ services:
     INFO:root:
     ```
 
+=== "Which service tokens contain a port"
+
+    List the service tokens that contain TCP port 443:
+
+    ```bash
+    cgrep -d acl/def -p 443 tcp
+    ```
+
+    ```
+    INFO:root:443/tcp:
+    ['HTTPS',
+     'WEB']
+    INFO:root:
+    ```
+
+### Comparing 
+
 === "Compare where two IPs sit"
 
     Show the tokens that `10.0.0.5` and `10.0.1.10` belong to, and how they differ:
 
     ```bash
-    cgrep -g 10.0.0.5 10.0.1.10
+    cgrep -d acl/def -g 10.0.0.5 10.0.1.10
     ```
 
     ```
@@ -120,57 +145,12 @@ services:
     INFO:root:
     ```
 
-=== "List a network token's addresses"
-
-    List the addresses in `WEB_SERVERS`:
-
-    ```bash
-    cgrep -o WEB_SERVERS
-    ```
-
-    ```
-    INFO:root:WEB_SERVERS:
-    ['10.0.1.10/32',
-     '10.0.1.11/32']
-    INFO:root:
-    ```
-
-=== "List a service token's ports"
-
-    List the ports in `WEB`:
-
-    ```bash
-    cgrep -s WEB
-    ```
-
-    ```
-    INFO:root:WEB:
-    ['443/tcp',
-     '80/tcp']
-    INFO:root:
-    ```
-
-=== "Which service tokens contain a port"
-
-    List the service tokens that contain TCP port 443:
-
-    ```bash
-    cgrep -p 443 tcp
-    ```
-
-    ```
-    INFO:root:443/tcp:
-    ['HTTPS',
-     'WEB']
-    INFO:root:
-    ```
-
 === "Compare two network tokens"
 
     Compare `MGMT` with `WEB_SERVERS`; this currently fails, and the traceback ends with the line shown:
 
     ```bash
-    cgrep -c MGMT WEB_SERVERS
+    cgrep -d acl/def -c MGMT WEB_SERVERS
     ```
 
     ```

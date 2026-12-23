@@ -86,6 +86,7 @@ nav:
       - aclcheck: usage/cli/aclcheck.md
       - cgrep: usage/cli/cgrep.md
       - pol2yaml: usage/cli/pol2yaml.md
+    - Example Project: usage/cli/example.md
   - API:
     - Generate API: api.md
     - AclCheck API: aclcheck_api.md
