@@ -166,9 +166,22 @@ class CgrepTest(absltest.TestCase):
         self.assertIs(cgrep.check_encapsulated(db, 'INTERNAL', 'MGMT'), False)
 
     def test_group_diff_sorted(self):
+        # Several names per list, defined in reverse order: the lists are built
+        # from sets, so a short list could come out sorted by chance.
+        networks = {'BOTH': '10.0.0.0/8', 'FIRST': '10.1.0.0/16', 'SECOND': '10.2.0.0/16'}
+        tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tempdir.cleanup)
+        pathlib.Path(tempdir.name, 'networks.net').write_text(
+            ''.join(
+                f'{prefix}_{suffix} = {network}\n'
+                for prefix, network in networks.items()
+                for suffix in 'FEDCBA'
+            )
+        )
+
         self.assertEqual(
-            cgrep.group_diff(naming.Naming(self.defs), '10.0.0.5', '10.0.1.10'),
-            (['INTERNAL'], ['MGMT'], ['WEB_SERVERS']),
+            cgrep.group_diff(naming.Naming(tempdir.name), '10.1.0.1', '10.2.0.1'),
+            tuple([f'{prefix}_{suffix}' for suffix in 'ABCDEF'] for prefix in networks),
         )
 
     def test_get_services_swaps(self):
