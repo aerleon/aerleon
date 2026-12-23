@@ -113,10 +113,11 @@ class Term(aclgenerator.Term):
         6: 'ipv6',
     }
 
-    def __init__(self, term: policy.Term, inet_version: str = 'inet') -> None:
+    def __init__(self, term: policy.Term, inet_version: str = 'inet', mixed: bool = False) -> None:
         super().__init__(term)
         self.term = term
         self.inet_version = inet_version
+        self.mixed = mixed
 
         # Combine (flatten) addresses with their exclusions into a resulting
         # flattened_saddr, flattened_daddr, flattened_addr.
@@ -179,6 +180,19 @@ class Term(aclgenerator.Term):
         protos = self.term.protocol
         if not protos:
             protos = ['none']
+
+        # ICMP only exists in IPv4 and ICMPv6 only in IPv6. A term left with no
+        # protocol for this family renders no entries.
+        other_icmp = 'icmpv6' if term_af == 4 else 'icmp'
+        if other_icmp in protos:
+            if not self.mixed:
+                logging.warning(
+                    'Term %s: %s is not rendered in an %s ACL.',
+                    self.term.name,
+                    other_icmp,
+                    self.inet_version,
+                )
+            protos = [proto for proto in protos if proto != other_icmp]
 
         self.term_dict = copy.deepcopy(self.term_dict)
 
@@ -366,7 +380,7 @@ class OpenConfig(aclgenerator.ACLGenerator):
             else:
                 term_address_families = [address_family]
             for term_af in term_address_families:
-                t = self._TERM(term, term_af)
+                t = self._TERM(term, term_af, mixed=address_family == 'mixed')
                 for rule in t.ConvertToDict(filter_options):
                     self.total_rule_count += 1
                     rule['sequence-id'] = self.total_rule_count * 5

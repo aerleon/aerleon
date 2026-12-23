@@ -42,7 +42,7 @@ OpenConfig adds no tokens of its own.
 | Token | How it's rendered | Notes |
 |---|---|---|
 | `comment` | — | Accepted, but not rendered. |
-| `protocol` | `ipv4.config.protocol` (or `ipv6.…`) | Always rendered as a number. A name Aerleon doesn't know raises `OcFirewallError`; use the number instead. |
+| `protocol` | `ipv4.config.protocol` (or `ipv6.…`) | Always rendered as a number. A name Aerleon doesn't know raises `OcFirewallError`; use the number instead. `icmp` is left out of IPv6 entries and `icmpv6` out of IPv4 entries; in an `inet` or `inet6` filter this logs a warning. |
 | `source-address`, `destination-address` | `ipv4.config.source-address` / `destination-address` (or `ipv6.…`) | Only addresses of the family being rendered are used. Exclusions are applied before rendering, but an exclusion on only one side crashes; see _[Known Issues](openconfig.md#known-issues)_. |
 | `source-port`, `destination-port` | `transport.config.source-port` / `destination-port` | A single port renders as a number, a range as `"start..end"`. |
 

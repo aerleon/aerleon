@@ -827,6 +827,22 @@ class NokiaSRLTest(absltest.TestCase):
             [{'next-header': 58, 'icmp6': {'type': 128}}],
         )
 
+    def testIcmpWithoutTypeMixed(self):
+        """ICMP and ICMPv6 terms without icmp-type only render in their own filter."""
+        terms = """
+term good-icmp {
+  protocol:: icmp
+  action:: accept
+}
+term good-icmpv6 {
+  protocol:: icmpv6
+  action:: accept
+}
+"""
+        entries = self._Entries(self._Acl(GOOD_HEADER_R24_3_2, terms))
+        self.assertEqual([e['description'] for e in entries['ipv4']], ['good-icmp'])
+        self.assertEqual([e['description'] for e in entries['ipv6']], ['good-icmpv6'])
+
     def testIcmpTypeMixed(self):
         """In a mixed filter, ICMP and ICMPv6 terms only render in their own filter."""
         entries = self._Entries(self._Acl(GOOD_HEADER_R24_3_2, GOOD_ICMP_TYPE + GOOD_ICMPV6_TYPE))

@@ -16,6 +16,7 @@
 """Unittest for OpenConfig rendering module."""
 
 import json
+from unittest import mock
 
 from absl.testing import absltest
 
@@ -93,6 +94,24 @@ BAD_ICMP_TYPE = """
 term bad-icmp-type {
   protocol:: icmp
   icmp-type:: echo-request
+  action:: accept
+}
+"""
+GOOD_ICMP = """
+term good-icmp {
+  protocol:: icmp
+  action:: accept
+}
+"""
+GOOD_ICMPV6 = """
+term good-icmpv6 {
+  protocol:: icmpv6
+  action:: accept
+}
+"""
+GOOD_TCP_ICMP = """
+term good-tcp-icmp {
+  protocol:: tcp icmp
   action:: accept
 }
 """
@@ -577,6 +596,34 @@ class OpenConfigTest(absltest.TestCase):
         self.assertRaises(
             openconfig.TcpEstablishedWithNonTcpError, openconfig.OpenConfig, pol, EXP_INFO
         )
+
+    def _Protocols(self, policy_text):
+        """Return (address family, protocol) for each rendered entry."""
+        acl = openconfig.OpenConfig(policy.ParsePolicy(policy_text, self.naming), EXP_INFO)
+        return [
+            (family, entry[family]['config']['protocol'])
+            for entry in json.loads(str(acl))[0]['acl-entries']['acl-entry']
+            for family in ('ipv4', 'ipv6')
+            if family in entry
+        ]
+
+    def testIcmpMixed(self):
+        self.assertEqual(
+            self._Protocols(GOOD_HEADER_MIXED + GOOD_ICMP + GOOD_ICMPV6),
+            [('ipv4', 1), ('ipv6', 58)],
+        )
+
+    def testIcmpMixedProtocolList(self):
+        self.assertEqual(
+            self._Protocols(GOOD_HEADER_MIXED + GOOD_TCP_ICMP),
+            [('ipv4', 6), ('ipv4', 1), ('ipv6', 6)],
+        )
+
+    @mock.patch.object(openconfig.logging, 'warning')
+    def testIcmpWrongAddressFamily(self, mock_warning):
+        self.assertEqual(self._Protocols(GOOD_HEADER_INET6 + GOOD_ICMP), [])
+        self.assertEqual(self._Protocols(GOOD_HEADER + GOOD_ICMPV6), [])
+        self.assertEqual(mock_warning.call_count, 2)
 
     def testIcmpTypeUnsupported(self):
         """icmp-type is rejected rather than dropped, which would match every ICMP type."""

@@ -97,6 +97,8 @@ Where an ICMP match goes depends on the filter's address family and the term's p
 | `inet6` | Raises an error | `match.icmp6` |
 | `mixed` | `match.icmp`, in the IPv4 filter only | `match.icmp6`, in the IPv6 filter only |
 
+The errors above are for terms with `icmp-type`. Without it, the other family's ICMP protocol is left out of an `inet` or `inet6` filter with a warning, and any other protocols in the term are still rendered.
+
 ### Examples
 
 === "Sample policy"
