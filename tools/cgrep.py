@@ -182,8 +182,8 @@ def main(parser):
         except naming.UndefinedAddressError:
             logging.info("Network group '%s' is not defined!", options.token)
         else:
-            results = compare_ip_token(options, db)
-            logging.info(results)
+            for result in compare_ip_token(options, db):
+                logging.info(result)
 
     # if -t, but not -i; invalid!
     elif options.token and not options.ip:
@@ -476,7 +476,7 @@ def compare_tokens(options, db):
     return meta, results
 
 
-def compare_ip_token(options, db):
+def compare_ip_token(options, db) -> list[str]:
     """Looks to see if a network IP is contained in a network object.
 
     Args:
@@ -484,16 +484,16 @@ def compare_ip_token(options, db):
       db: network and service definitions
 
     Returns:
-      results : end-user string stating the results
+      results : end-user strings stating the results, one per IP, in the order given
     """
     token = options.token
     results = []
     for ip in options.ip:
         rval = db.GetIpParents(ip)
         if token in rval:
-            results = f'{ip} is in {token}'
+            results.append(f'{ip} is in {token}')
         else:
-            results = f'{ip} is _not_ in {token}'
+            results.append(f'{ip} is _not_ in {token}')
     return results
 
 

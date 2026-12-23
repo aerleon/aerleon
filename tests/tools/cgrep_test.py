@@ -263,7 +263,6 @@ class CgrepTest(absltest.TestCase):
         )
         self.assertEqual(exit_code, 0)
 
-    @unittest.expectedFailure
     def test_ip_token_reports_every_ip(self):
         lines, _ = self.run_cgrep('-i', '10.0.0.5', '10.0.1.10', '-t', 'MGMT')
 
