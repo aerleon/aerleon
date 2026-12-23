@@ -138,6 +138,27 @@ class NamingUnitTest(absltest.TestCase):
         """Ensure GetIpParents returns proper results."""
         self.assertListEqual(self.defs.GetIpParents('10.11.12.13/32'), ['BING', 'NET1', 'NET2'])
 
+    def testGetIpParentsIpv6Letter(self):
+        defs = naming.Naming(None)
+        defs.ParseNetworkList(['LINKLOCAL = FE80::/10'])
+        self.assertListEqual(defs.GetIpParents('fe80::1'), ['LINKLOCAL'])
+
+    def testGetIpParentsIpv6Loopback(self):
+        defs = naming.Naming(None)
+        defs.ParseNetworkList(['LOOPBACK6 = ::1/128'])
+        self.assertListEqual(defs.GetIpParents('::1'), ['LOOPBACK6'])
+
+    def testGetIpParentsIpv6Nested(self):
+        defs = naming.Naming(None)
+        defs.ParseNetworkList(['LINKLOCAL = FE80::/10', 'OUTER = LINKLOCAL'])
+        self.assertListEqual(defs.GetIpParents('fe80::1'), ['LINKLOCAL', 'OUTER'])
+
+    def testGetIpParentsMixed(self):
+        defs = naming.Naming(None)
+        defs.ParseNetworkList(['MIXED = 2001:db8::/32 10.3.0.0/16'])
+        self.assertListEqual(defs.GetIpParents('2001:db8::1'), ['MIXED'])
+        self.assertListEqual(defs.GetIpParents('10.3.0.1'), ['MIXED'])
+
     def testUndefinedTokenNesting(self):
         bad_servicedata = ['FOO = 7/tcp BAR']
         bad_networkdata = ['NETGROUP = 10.0.0.0/8 FOOBAR']

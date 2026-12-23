@@ -269,6 +269,11 @@ class CgrepTest(absltest.TestCase):
 
         self.assertEqual(lines, ['10.0.0.5 is in MGMT', '10.0.1.10 is _not_ in MGMT'])
 
+    def test_ip_token_ipv6(self):
+        lines, _ = self.run_cgrep('-i', 'fe80::1', '-t', 'LINKLOCAL')
+
+        self.assertEqual(lines, ['fe80::1 is in LINKLOCAL'])
+
     def test_ip_parent_chains(self):
         lines, _ = self.run_cgrep('-i', '100.64.1.5')
 
