@@ -264,6 +264,19 @@ def main(parser):
     logging.info('')
 
 
+def _covered(addr, nets):
+    """Checks if a network is contained within any of a list of networks.
+
+    Args:
+      addr: a nacaddr IPv4 or IPv6 object
+      nets: a list of nacaddr IPv4 or IPv6 objects
+
+    Returns:
+      bool: True if a network in nets, of the same IP version, contains addr
+    """
+    return any(addr.version == net.version and addr.subnet_of(net) for net in nets)
+
+
 def check_encapsulated(obj_type, first_obj, second_obj, db):
     """Checks if a network/service object is entirely contained within another.
 
@@ -449,11 +462,11 @@ def compare_tokens(options, db):
     results = []
     for el in set(d1 + d2):
         el = nacaddr.IP(el)
-        if el.subnet_of(d1) and el.subnet_of(d2):
+        if _covered(el, d1) and _covered(el, d2):
             results.append(str(el))
-        elif el.subnet_of(d1):
+        elif _covered(el, d1):
             results.append(str(el))
-        elif el.subnet_of(d2):
+        elif _covered(el, d2):
             results.append(str(el))
     return meta, results
 

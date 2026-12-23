@@ -185,7 +185,6 @@ class CgrepTest(absltest.TestCase):
 
     # Known bugs: each test states the correct behaviour.
 
-    @unittest.expectedFailure
     def test_cmp_does_not_crash(self):
         lines, exit_code = self.run_cgrep('-c', 'MGMT', 'INTERNAL')
 
