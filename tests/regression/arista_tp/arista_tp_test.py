@@ -325,6 +325,13 @@ term good-term-1 {
   action:: accept
 }
 """
+DSCP_SET_TERM = """
+term dscp-set-term {
+  protocol:: tcp
+  dscp-set:: af41
+  action:: accept
+}
+"""
 # test the various mixed filter_type permutations
 MIXED_INET = """
 term MIXED_INET {
@@ -634,6 +641,14 @@ class AristaTpTest(absltest.TestCase):
         output = str(atp)
         self.assertIn("counter test-cleanup-check", output, output)
         self.assertIn("count test-cleanup-check", output, output)
+        print(output)
+
+    def testDscpSet(self):
+        atp = arista_tp.AristaTrafficPolicy(
+            policy.ParsePolicy(GOOD_HEADER + DSCP_SET_TERM, self.naming), EXP_INFO
+        )
+        output = str(atp)
+        self.assertEqual(output.count("         set dscp af41\n"), 2, output)
         print(output)
 
     @capture.stdout

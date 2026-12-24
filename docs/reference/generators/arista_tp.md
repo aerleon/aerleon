@@ -82,7 +82,7 @@ The following tokens are specific to Arista Traffic-Policy:
 |---|---|---|---|
 | `counter` | Count matching packets in a named counter. | `counter: ssh-replies` | Adds `count <name>` to the term's actions and lists the name in the policy's `counter` line. A `.` in the name is replaced with `-`. |
 | `destination-prefix` | Match a field-set already configured on the device. | `destination-prefix: DC-NETS` | Renders as `destination prefix field-set …`. |
-| `dscp-set` | Set a DSCP value. | `dscp-set: af41` | Accepted, but not currently rendered in the output; see _[Known Issues](#known-issues)_. |
+| `dscp-set` | Set a DSCP value. | `dscp-set: af41` | Rendered as a `set dscp` action. |
 | `fragment-offset` | Match on fragment offset. | `fragment-offset: 1-8191` | Renders as `fragment offset …`. |
 | `hop-limit` | Match on IPv6 hop limit. | `hop-limit: 255` | Also renders as `ttl …`. |
 | `icmp-code` | ICMP code to match. | `icmp-code: 0` | Only applied when the term has a single `icmp-type`. |
@@ -286,4 +286,3 @@ Each policy file renders to one file with the same name and a `.atp` extension, 
 !!! bug "Known issues"
     * **`destination-exclude` field-sets mix address families.** Unlike source field-sets, destination field-sets are not split by address family. Each one lists **every** IPv4 and IPv6 prefix and exclusion, so `field-set ipv4 prefix dst-<term>` can contain IPv6 prefixes. Excluded prefixes outside the included ones are not dropped either. See the `testDstFsMixed` regression test output.
     * **`option: tcp-initial` is silently ignored.** The term renders without the `initial` flag, so it matches every packet of the TCP connection, not just the first. `option: initial` works.
-    * **`dscp-set` is silently dropped.** The term renders an empty `actions` block and the DSCP value is lost.

@@ -388,6 +388,8 @@ class Term(aclgenerator.Term):
                 # counters
             if self.term.counter:
                 term_block.append([ACTION_INDENT, f"count {self.term.counter}", False])
+            if self.term.dscp_set:
+                term_block.append([ACTION_INDENT, f"set dscp {self.term.dscp_set}", False])
 
             term_block.append([MATCH_INDENT, "!", False])  # end of actions
         term_block.append([TERM_INDENT, "!", False])  # end of match entry
