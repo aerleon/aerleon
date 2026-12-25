@@ -114,7 +114,7 @@ services:
       protocol: tcp
 ```
 
-Each output file is named after the policy file, with the generator's extension (see the File suffix column above). The outputs are the files `aclgen` writes, unchanged. The exception is _[PcapFilter](generators/pcap.md)_, which `aclgen` currently can't render. Its page says how its output was produced.
+Each output file is named after the policy file, with the generator's extension (see the File suffix column above). The outputs are the files `aclgen` writes, unchanged.
 
 ## Reference
 
