@@ -1,0 +1,16 @@
+traffic-policies
+   no traffic-policy test-filter
+   traffic-policy test-filter
+      match dscp-set-term ipv4
+         protocol tcp
+         actions
+            set dscp af41
+         !
+      !
+      match ipv6-dscp-set-term ipv6
+         protocol tcp
+         actions
+            set dscp af41
+         !
+      !
+

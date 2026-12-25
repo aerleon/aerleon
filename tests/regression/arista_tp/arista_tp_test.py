@@ -643,6 +643,7 @@ class AristaTpTest(absltest.TestCase):
         self.assertIn("count test-cleanup-check", output, output)
         print(output)
 
+    @capture.stdout
     def testDscpSet(self):
         atp = arista_tp.AristaTrafficPolicy(
             policy.ParsePolicy(GOOD_HEADER + DSCP_SET_TERM, self.naming), EXP_INFO
