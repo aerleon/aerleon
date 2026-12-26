@@ -1,0 +1,7 @@
+traffic-policies
+   no traffic-policy test-filter
+   traffic-policy test-filter
+      match initial-and-tcp-initial-term ipv4
+         protocol tcp flags initial destination port 22
+      !
+

@@ -550,8 +550,9 @@ class Term(aclgenerator.Term):
                         "tcp-established can only be used with tcp "
                         "protocol in term %s" % self.term.name
                     )
-            elif opt.startswith("initial") and self.term.protocol == ["tcp"]:
-                flags.append("initial")
+            elif opt.startswith(("initial", "tcp-initial")) and self.term.protocol == ["tcp"]:
+                if "initial" not in flags:
+                    flags.append("initial")
             elif opt.startswith("rst") and self.term.protocol == ["tcp"]:
                 flags.append("rst")
             elif "fragment" in opt:
