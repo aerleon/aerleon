@@ -130,6 +130,12 @@ For an example, see _[Prefix lists, policers and flexible match](#examples-prefi
 
 Each policy file renders to one file with the same name and a `.jcl` extension, so `sample.yaml` renders `sample.jcl`.
 
+<!-- --8<-- [start:address-merging] -->
+### Address merging
+
+With `enable_dsmo`, addresses are summarized with discontiguous masks whether or not `aclgen` runs with `--optimize` (see _[Optimizing addresses](../../usage/cli/aclgen.md#optimizing-addresses)_). For example, `10.1.1.0/24` and `10.1.3.0/24` become one entry, `10.1.1.0/255.255.253.0`. Excludes are rendered as `except` entries, so they don't cause any merging.
+<!-- --8<-- [end:address-merging] -->
+
 ### Examples
 
 === "Sample policy"

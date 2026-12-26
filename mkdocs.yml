@@ -17,6 +17,10 @@ theme:
     - navigation.tabs
     - navigation.tabs.sticky
     - navigation.top
+hooks:
+  - docs/hooks/known_docstring_warnings.py
+exclude_docs: |
+  hooks/
 extra_css:
   - css/extra.css
 extra:
@@ -53,6 +57,12 @@ markdown_extensions:
 plugins:
   - search
   - mkdocs-version-annotations
+  - redirects:
+      redirect_maps:
+        reference/cli.md: usage/cli/index.md
+        reference/yaml_reference.md: reference/policy_files.md
+        reference/naming.md: reference/definitions.md
+        aclcheck.md: usage/cli/aclcheck.md
   - mkdocstrings:
       default_handler: python
       handlers:
@@ -70,14 +80,19 @@ nav:
     - Contributing: contributing.md
     - Links: links.md
   - Usage:
-    - Command Line Usage: reference/cli.md
-    - Policy Files: reference/yaml_reference.md
-    - Naming: reference/naming.md
-    - AclCheck: aclcheck.md
+    - Command Line Usage:
+      - usage/cli/index.md
+      - aclgen: usage/cli/aclgen.md
+      - aclcheck: usage/cli/aclcheck.md
+      - cgrep: usage/cli/cgrep.md
+      - pol2yaml: usage/cli/pol2yaml.md
+    - Example Project: usage/cli/example.md
   - API:
     - Generate API: api.md
     - AclCheck API: aclcheck_api.md
   - Reference:
+    - Policy File Spec: reference/policy_files.md
+    - Definitions Spec: reference/definitions.md
     - Generators:
       - Generators Overview: reference/generators.md
       - Common: reference/generators/common.md

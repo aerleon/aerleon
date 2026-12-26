@@ -69,7 +69,7 @@ When a term has more than one source or destination address, the addresses are p
 | Set name | `<term>-src`, `<term>-dst` | `-v6` is added for `inet6`. Names are cut to 31 characters. |
 | Set type | `hash:net` | `hashsize` and `maxelem` are sized to the number of addresses. |
 | Rule match | `-m set --match-set <set> src` (or `dst`) | A single address uses plain `-s`/`-d`. |
-| Exclusions | Applied before the set is built | The set only holds the remaining addresses. |
+| Exclusions | Applied before the set is built | The set only holds the remaining addresses, merged whether or not `aclgen` runs with `--optimize` (see _[Optimizing addresses](../../usage/cli/aclgen.md#optimizing-addresses)_). |
 | Chains | Rules go directly in the filter's chain | No `-N <term>` chain per term, unlike iptables. |
 
 ### Examples

@@ -79,6 +79,8 @@ In an `inet6` filter, and in the IPv6 half of a `mixed` filter, the keyword depe
 
 On `ingress` (physical), a term that lists an extension header uses `next-header` for all of its protocols: `protocol: tcp hopopt` renders `next-header [ tcp hop-by-hop ];`. The routing header (`ipv6-route`) isn't treated as an extension header; see _[Known Issues](#known-issues)_.
 
+--8<-- "docs/reference/generators/juniper.md:address-merging"
+
 ### Examples
 
 === "Sample policy"

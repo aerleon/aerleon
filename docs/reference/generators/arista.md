@@ -58,6 +58,8 @@ Each policy file renders to one file with the same name and a `.eacl` extension,
 | Ports | Numbers, e.g. `eq 22` | Names where EOS has one, e.g. `eq ssh` |
 | Protocols | Names outside Cisco's short list (`tcp`, `udp`, `icmp`, `gre`, …) are rendered as numbers, e.g. `esp` → `50` | Rendered by name, as written in the policy, except `esp` (`50`) and `ah` (`51`) |
 
+--8<-- "docs/reference/generators/cisco.md:address-merging"
+
 ### Examples
 
 === "Sample policy"
