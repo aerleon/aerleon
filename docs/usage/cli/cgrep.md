@@ -4,7 +4,7 @@
 
 It reads definitions from `./def` by default. Use `-d` (`--def`, `--definitions_directory`) to read another directory. `cgrep` does not read `aerleon.yml` (see _[Configuration file](index.md#configuration-file)_).
 
-Results from `-i`, `-t` and `-g` are log lines on stderr, prefixed `INFO:root:`. For `-o`, `-s` and `-p` the header is a log line on stderr and the list is printed on stdout. The examples below show both streams together.
+Results are printed on stdout. Errors, such as a token that isn't defined, are printed on stderr, prefixed `cgrep:`. The exit code is `0` when every lookup succeeds, `1` when a lookup fails, and `2` when the arguments are invalid. `-o` and `-s` report a failed token and go on to the next one, then exit `1`.
 
 ## Flags
 
@@ -13,20 +13,17 @@ Results from `-i`, `-t` and `-g` are log lines on stderr, prefixed `INFO:root:`.
 | Flag | Default | Description |
 | ---- | ------- | ----------- |
 | `-d`, `--def`, `--definitions_directory` | `./def` | Directory of network and service definition files. Subdirectories are not searched. Not read from `aerleon.yml`. |
-| `-i`, `--ip` | — | List the network tokens that contain each given IP address or network. Takes one or more. |
-| `-t`, `--token` | — | Say whether the address given with `-i` is in this network token. Needs `-i`. If `-i` has several addresses, only the last one is reported. |
-| `-c`, `--cmp` | — | Compare two network tokens. Currently fails (see the warning below). |
-| `-g`, `--gmp` | — | Compare the tokens that two IP addresses belong to. Under each address, lines starting with `+` are tokens that address is in and the other is not; lines starting with `-` are tokens only the other address is in. |
+| `-i`, `--ip` | — | List the network tokens that contain each given IP address or network. Takes one or more. Each line is a chain of tokens, from the token that includes the address down to the token that lists it, followed by the entries that contain it. The closest matches come first. |
+| `-t`, `--token` | — | Say whether each address given with `-i` is in this network token, directly or through the tokens it includes. Needs `-i`. Prints one line per address. |
+| `-c`, `--cmp` | — | Compare two network tokens. Prints the addresses of both, then each address marked with two spaces (in both), `+` (in the first only) or `-` (in the second only), then whether either token fully contains the other. An address counts as in a token when one of the token's networks contains it. |
+| `-g`, `--gmp` | — | Compare the tokens that two IP addresses belong to. Under each address, lines starting with two spaces are tokens both addresses are in, lines starting with `+` are tokens that address is in and the other is not, and lines starting with `-` are tokens only the other address is in. |
 | `-o`, `--obj` | — | List the addresses in each given network token. Takes one or more. |
 | `-s`, `--svc` | — | List the ports in each given service token. Takes one or more. |
 | `-p`, `--port` | — | List the service tokens that contain a port and protocol, given as `PORT PROTO`. |
 
 </div>
 
-`-c`, `-g`, `-o`, `-s` and `-p` are mutually exclusive: use one of them at a time. `-i` is used on its own or with `-t`, not with any of those five.
-
-!!! bug "Known Issue"
-    `cgrep -c` currently fails with `AttributeError: 'list' object has no attribute 'version'` for every pair of tokens.
+`-c`, `-g`, `-o`, `-s` and `-p` are mutually exclusive: use one of them at a time. `-i` is used on its own or with `-t`, not with any of those five. `cgrep` rejects any other combination with an error and exit code `2`.
 
 ## Examples
 
@@ -47,10 +44,9 @@ The examples below use the definitions in the _[example project](example.md)_ an
     ```
 
     ```
-    INFO:root:WEB_SERVERS:
+    WEB_SERVERS:
     ['10.0.1.10/32',
      '10.0.1.11/32']
-    INFO:root:
     ```
 
 === "List a service token's ports"
@@ -62,49 +58,39 @@ The examples below use the definitions in the _[example project](example.md)_ an
     ```
 
     ```
-    INFO:root:WEB:
+    WEB:
     ['443/tcp',
      '80/tcp']
-    INFO:root:
     ```
 
 ### Matching
 
 === "Which tokens contain an IP"
 
-    List every token that contains `10.0.1.10`, with the path through the tokens that include it:
+    List every token that contains `10.0.1.10`, with the path through the tokens that include it. `WEB_SERVERS` lists the address itself. `INTERNAL` includes it through `WEB_SERVERS`, and also contains it in its own `10.0.0.0/8` entry:
 
     ```bash
     cgrep -d acl/def -i 10.0.1.10
     ```
 
     ```
-    INFO:root:Results for IP: 10.0.1.10
-    INFO:root:INTERNAL  ['10.0.1.10/32', '10.0.0.0/8']
-    INFO:root:INTERNAL -> WEB_SERVERS  ['10.0.1.10/32']
-    INFO:root:
+    Results for IP: 10.0.1.10
+    WEB_SERVERS  ['10.0.1.10/32']
+    INTERNAL -> WEB_SERVERS  ['10.0.1.10/32']
+    INTERNAL  ['10.0.0.0/8']
     ```
 
 === "Is an IP in a token"
 
-    Ask whether `10.0.1.10` is in `WEB_SERVERS`, and then whether it is in `MGMT`:
+    Ask whether `10.0.1.10` and `10.0.0.5` are in `WEB_SERVERS`:
 
     ```bash
-    cgrep -d acl/def -i 10.0.1.10 -t WEB_SERVERS
+    cgrep -d acl/def -i 10.0.1.10 10.0.0.5 -t WEB_SERVERS
     ```
 
     ```
-    INFO:root:10.0.1.10 is in WEB_SERVERS
-    INFO:root:
-    ```
-
-    ```bash
-    cgrep -d acl/def -i 10.0.1.10 -t MGMT
-    ```
-
-    ```
-    INFO:root:10.0.1.10 is _not_ in MGMT
-    INFO:root:
+    10.0.1.10 is in WEB_SERVERS
+    10.0.0.5 is _not_ in WEB_SERVERS
     ```
 
 === "Which service tokens contain a port"
@@ -116,13 +102,12 @@ The examples below use the definitions in the _[example project](example.md)_ an
     ```
 
     ```
-    INFO:root:443/tcp:
+    443/tcp:
     ['HTTPS',
      'WEB']
-    INFO:root:
     ```
 
-### Comparing 
+### Comparing
 
 === "Compare where two IPs sit"
 
@@ -133,26 +118,44 @@ The examples below use the definitions in the _[example project](example.md)_ an
     ```
 
     ```
-    INFO:root:IP: 10.0.0.5
-    INFO:root:  INTERNAL
-    INFO:root:+ INTERNAL -> MGMT
-    INFO:root:- INTERNAL -> WEB_SERVERS
-    INFO:root:
-    INFO:root:IP: 10.0.1.10
-    INFO:root:  INTERNAL
-    INFO:root:+ INTERNAL -> WEB_SERVERS
-    INFO:root:- INTERNAL -> MGMT
-    INFO:root:
+    IP: 10.0.0.5
+      INTERNAL
+    + MGMT
+    - WEB_SERVERS
+
+    IP: 10.0.1.10
+      INTERNAL
+    + WEB_SERVERS
+    - MGMT
     ```
 
 === "Compare two network tokens"
 
-    Compare `MGMT` with `WEB_SERVERS`; this currently fails, and the traceback ends with the line shown:
+    Compare `WEB_SERVERS` with `INTERNAL`. Both web servers are inside `INTERNAL`'s `10.0.0.0/8` entry, so they are marked as in both, and `INTERNAL` fully contains `WEB_SERVERS`:
 
     ```bash
-    cgrep -d acl/def -c MGMT WEB_SERVERS
+    cgrep -d acl/def -c WEB_SERVERS INTERNAL
     ```
 
     ```
-    AttributeError: 'list' object has no attribute 'version'
+    Union of WEB_SERVERS and INTERNAL:
+     10.0.0.0/8
+     10.0.0.0/24
+     10.0.1.10/32
+     10.0.1.11/32
+     172.16.0.0/12
+     192.168.0.0/16
+     192.168.10.0/24
+
+    Diff of WEB_SERVERS and INTERNAL:
+    - 10.0.0.0/8
+    - 10.0.0.0/24
+      10.0.1.10/32
+      10.0.1.11/32
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 192.168.10.0/24
+
+    INTERNAL fully encapsulates WEB_SERVERS
+    WEB_SERVERS does _not_ fully encapsulate INTERNAL
     ```
