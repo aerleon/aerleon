@@ -258,7 +258,7 @@ class Naming:
                     self.ParseYaml(file_handle, file_path.name)
             elif naming_type:
                 with open(file_path) as file_handle:
-                    self._ParseFile(file_handle, naming_type)
+                    self._ParseFile(file_handle, naming_type, file_path.name)
 
         elif naming_dir:
             if naming_type:
@@ -729,14 +729,23 @@ class Naming:
                     if def_type == 'yaml':
                         self.ParseYaml(file, path.name)
                     else:
-                        self._ParseFile(file, def_type)
+                        self._ParseFile(file, def_type, path.name)
 
             except OSError as error_info:
                 raise NoDefinitionsError(f'{error_info}')
 
-    def _ParseFile(self, file_handle: list[str], def_type: str) -> None:
-        for line in file_handle:
-            self._ParseLine(line, def_type)
+    def _ParseFile(
+        self, file_handle: list[str], def_type: str, file_name: str | None = None
+    ) -> None:
+        for line_number, line in enumerate(file_handle, 1):
+            try:
+                self._ParseLine(line, def_type)
+            except (NamingSyntaxError, NamespaceCollisionError) as error:
+                if file_name is None:
+                    raise
+                raise type(error)(
+                    UserMessage(str(error), filename=file_name, line=line_number)
+                ) from error
 
     def ParseServiceList(self, data: list[str]) -> None:
         """Take an array of service data and import into class.
@@ -928,8 +937,9 @@ class Naming:
                 )
 
             if symbol in self.networks:
+                message = f'\nMultiple definitions found for network: {symbol}'
                 raise NamespaceCollisionError(
-                    f'\nMultiple definitions found for network: {symbol}'
+                    UserMessage(message, filename=file_name) if file_name else message
                 )
 
             addr_unit = _ItemUnit(symbol)
@@ -1018,8 +1028,9 @@ class Naming:
                 )
 
             if symbol in self.services:
+                message = f'\nMultiple definitions found for service: {symbol}'
                 raise NamespaceCollisionError(
-                    f'\nMultiple definitions found for service: {symbol}'
+                    UserMessage(message, filename=file_name) if file_name else message
                 )
 
             unit = _ItemUnit(symbol)
