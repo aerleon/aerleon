@@ -118,7 +118,7 @@ Note, within traffic-policies not configuring an explicit `deny` action (or `rej
 | `rst` | Match TCP packets with RST set. | `option: rst` | TCP-only terms. |
 | `sample` | — | | Not supported; the term is skipped with a warning. |
 | `tcp-established` | Match established TCP connections. | `option: tcp-established` | Raises an error if the term matches anything other than `tcp`. |
-| `tcp-initial` | — | `option: tcp-initial` | Accepted, but ignored: no `initial` flag is rendered, so the term matches every packet of the connection. Use `initial` instead; see _[Known Issues](#known-issues)_. |
+| `tcp-initial` | Match the initial packet of a TCP connection. | `option: tcp-initial` | Same as `initial`. Ignored unless the term matches only `tcp`. |
 
 Any other option value is accepted but ignored.
 
@@ -285,5 +285,4 @@ Each policy file renders to one file with the same name and a `.atp` extension, 
 
 !!! bug "Known issues"
     * **`destination-exclude` field-sets mix address families.** Unlike source field-sets, destination field-sets are not split by address family. Each one lists **every** IPv4 and IPv6 prefix and exclusion, so `field-set ipv4 prefix dst-<term>` can contain IPv6 prefixes. Excluded prefixes outside the included ones are not dropped either. See the `testDstFsMixed` regression test output.
-    * **`option: tcp-initial` is silently ignored.** The term renders without the `initial` flag, so it matches every packet of the TCP connection, not just the first. `option: initial` works.
     * **`dscp-set` is silently dropped.** The term renders an empty `actions` block and the DSCP value is lost.

@@ -254,6 +254,30 @@ term established-term-1 {
   action:: accept
 }
 """
+INITIAL_TERM = """
+term initial-term {
+  protocol:: tcp
+  destination-port:: SSH
+  option:: initial
+  action:: accept
+}
+"""
+TCP_INITIAL_TERM = """
+term tcp-initial-term {
+  protocol:: tcp
+  destination-port:: SSH
+  option:: tcp-initial
+  action:: accept
+}
+"""
+INITIAL_AND_TCP_INITIAL_TERM = """
+term initial-and-tcp-initial-term {
+  protocol:: tcp
+  destination-port:: SSH
+  option:: initial tcp-initial
+  action:: accept
+}
+"""
 MISSING_MATCH = """
 term missing-match {
   action:: accept
@@ -757,6 +781,41 @@ class AristaTpTest(absltest.TestCase):
         output = str(atp)
         self.assertIn("established", output, output)
 
+        print(output)
+
+    @capture.stdout
+    def testInitial(self):
+        self.naming._ParseLine('SSH = 22/tcp', 'services')
+
+        atp = arista_tp.AristaTrafficPolicy(
+            policy.ParsePolicy(GOOD_HEADER_INET + INITIAL_TERM, self.naming), EXP_INFO
+        )
+        output = str(atp)
+        self.assertIn("protocol tcp flags initial destination port 22\n", output, output)
+        print(output)
+
+    @capture.stdout
+    def testTcpInitial(self):
+        self.naming._ParseLine('SSH = 22/tcp', 'services')
+
+        atp = arista_tp.AristaTrafficPolicy(
+            policy.ParsePolicy(GOOD_HEADER_INET + TCP_INITIAL_TERM, self.naming), EXP_INFO
+        )
+        output = str(atp)
+        self.assertIn("protocol tcp flags initial destination port 22\n", output, output)
+        print(output)
+
+    @capture.stdout
+    def testInitialAndTcpInitial(self):
+        self.naming._ParseLine('SSH = 22/tcp', 'services')
+
+        atp = arista_tp.AristaTrafficPolicy(
+            policy.ParsePolicy(GOOD_HEADER_INET + INITIAL_AND_TCP_INITIAL_TERM, self.naming),
+            EXP_INFO,
+        )
+        output = str(atp)
+        # the flag is rendered once even if both options are set
+        self.assertIn("protocol tcp flags initial destination port 22\n", output, output)
         print(output)
 
     def testNonTcpWithTcpEstablished(self):
