@@ -334,10 +334,16 @@ class OpenConfig(aclgenerator.ACLGenerator):
 
             # Get the address family if set.
             address_family = 'inet'
-            for i in self._SUPPORTED_AF:
-                if i in filter_options:
-                    address_family = i
-                    filter_options.remove(i)
+            # The first option is the filter name. It only counts if no other option is a family.
+            families = self._SUPPORTED_AF.intersection(filter_options[1:])
+            families = families or self._SUPPORTED_AF.intersection(filter_options[:1])
+            if len(families) > 1:
+                raise aclgenerator.UnsupportedFilterError(
+                    f'Filter {filter_name} has more than one address family: '
+                    f'{", ".join(sorted(families))}. Use only one of inet, inet6 or mixed.'
+                )
+            for address_family in families:
+                filter_options.remove(address_family)
             self._TranslateTerms(
                 terms, address_family, filter_name, header.comment, filter_options
             )

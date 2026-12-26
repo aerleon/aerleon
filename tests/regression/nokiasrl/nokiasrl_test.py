@@ -840,6 +840,18 @@ class NokiaSRLTest(absltest.TestCase):
         with self.assertRaises(aclgenerator.MismatchIcmpInetError):
             _ = nokiasrl.NokiaSRLinux(acl, EXP_INFO)
 
+    def testMultipleAddressFamilies(self):
+        """More than one address family is rejected rather than picking one of them."""
+        for families in ('inet inet6', 'inet6 inet', 'inet mixed', 'inet6 mixed'):
+            with self.subTest(families):
+                header = GOOD_HEADER.replace('good-name-v4 inet', f'good-name {families}')
+                pol = policy.ParsePolicy(header + GOOD_DPORT, self.naming)
+                with self.assertRaisesRegex(
+                    aclgenerator.UnsupportedFilterError,
+                    'good-name has more than one address family',
+                ):
+                    nokiasrl.NokiaSRLinux(pol, EXP_INFO)
+
 
 #
 # TODO:
