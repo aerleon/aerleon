@@ -82,6 +82,33 @@ defs.GetService('MAIL')
 defs.GetServiceByProto('DNS','udp')
 ```
 
+## JSON Schema
+
+[`schemas/aerleon-definitions.schema.json`](https://github.com/aerleon/aerleon/blob/main/schemas/aerleon-definitions.schema.json)
+is a JSON Schema for YAML definition files. A file has one or both of these
+top-level keys:
+
+| Top-level key | Contents                                                                   |
+| ------------- | -------------------------------------------------------------------------- |
+| `networks`    | Named networks: IP addresses, FQDNs and references to other networks.      |
+| `services`    | Named services: port and protocol pairs, and references to other services. |
+
+The schema only accepts network and service names made of letters, digits, `-`
+and `_`, so an IP address or a domain name isn't a valid name. Aerleon itself
+only logs an info message for such a name, but a reference to it from another
+network can be silently ignored or read as an address.
+
+The schema checks the structure of the file. It doesn't check that an address is
+valid or that a referenced name is defined.
+
+Editors that use [yaml-language-server](https://github.com/redhat-developer/yaml-language-server),
+such as VS Code with the Red Hat YAML extension, validate a file against the
+schema when its first line is:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/aerleon/aerleon/main/schemas/aerleon-definitions.schema.json
+```
+
 ## Methods
 
 ### Network Query Methods
