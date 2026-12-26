@@ -15,6 +15,9 @@
 
 """Unittest for naming.py module."""
 
+import pathlib
+import tempfile
+
 from absl.testing import absltest
 
 from aerleon.lib import fqdn, nacaddr, naming
@@ -273,6 +276,40 @@ class NamingUnitTest(absltest.TestCase):
         badservicedata.append('SVC2 = 81/tcp')
         testdefs = naming.Naming(None)
         self.assertRaises(naming.NamingSyntaxError, testdefs.ParseServiceList, badservicedata)
+
+    def testFileErrorsNameTheFile(self):
+        cases = (
+            ('bad.svc', 'services', 'A = 1/tcp\n\nB = 80//tcp\n', naming.NamingSyntaxError, 3),
+            ('dup.svc', 'services', 'A = 1/tcp\nA = 2/tcp\n', naming.NamespaceCollisionError, 2),
+            (
+                'dup.net',
+                'networks',
+                'A = 10.0.0.1\nA = 10.0.0.2\n',
+                naming.NamespaceCollisionError,
+                2,
+            ),
+        )
+        for name, def_type, content, error, line in cases:
+            with tempfile.TemporaryDirectory() as naming_dir:
+                pathlib.Path(naming_dir, name).write_text(content)
+                for args in ((naming_dir,), (naming_dir, name, def_type)):
+                    with self.subTest(name=name, args=len(args)):
+                        with self.assertRaisesRegex(error, f'File={name}, Line={line}\\.'):
+                            naming.Naming(*args)
+
+    def testYamlDuplicateNamesTheFile(self):
+        for section, value in (
+            ('networks', '{values: [{address: 10.0.0.1}]}'),
+            ('services', '[{port: 80, protocol: tcp}]'),
+        ):
+            with self.subTest(section):
+                defs = naming.Naming(None)
+                data = f'{section}: {{A: {value}}}'
+                defs.ParseYaml(data, 'first.yaml')
+                with self.assertRaisesRegex(naming.NamespaceCollisionError, 'File=second.yaml'):
+                    defs.ParseYaml(data, 'second.yaml')
+                with self.assertRaisesRegex(naming.NamespaceCollisionError, ': A$'):
+                    defs.ParseYaml(data, '')
 
     def testGetNetChildrenSingle(self):
         expected = ['NET1']
