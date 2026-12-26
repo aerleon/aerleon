@@ -133,10 +133,6 @@ class SRLTerm(openconfig.Term):
 
     ACTION_MAP = {'accept': 'accept', 'deny': 'drop', 'reject': 'drop'}
 
-    def __init__(self, term: Term, inet_version: str = 'inet', mixed: bool = False) -> None:
-        super().__init__(term, inet_version)
-        self.mixed = mixed
-
     def ConvertToDict(self, filter_options: list[str]) -> list[ACLEntry]:
         """Convert term to a list of entries, one per ICMP type if the term has any."""
         if not self.term.icmp_type:
