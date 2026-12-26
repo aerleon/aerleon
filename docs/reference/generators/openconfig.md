@@ -18,6 +18,8 @@ targets:
 | `inet6` | IPv6 only. | |
 | `mixed` | IPv4 and IPv6. | Each term is rendered once for IPv4 and once for IPv6. A term with no addresses of one family matches everything in that family; see _[Known Issues](#known-issues)_. |
 
+Only one address family can be given. More than one raises an error.
+
 Any header option not listed on this page is silently ignored.
 
 <!-- --8<-- [end:header-options] -->
@@ -168,7 +170,6 @@ Each filter renders as one `acl-set`:
 
 !!! bug "Known issues"
     * **A term with no addresses of the family being rendered matches everything.** In a `mixed` filter, a term with only IPv4 sources also renders an IPv6 entry with no source address, so it matches all IPv6 sources. The same happens in an `inet6` filter. Aerleon should skip the entry instead.
-    * **More than one address family picks one unpredictably.** With `f1 inet inet6`, the family used can change from one run to the next, because the options are checked in an unordered set. Give only one of `inet`, `inet6` or `mixed`.
     * Exclusions crash with mixed-family address tokens (`TypeError: … are not of the same version`), as in _[GCE](gce.md)_.
     * Because `platform-exclude` raises an error, a shared policy that uses `platform-exclude` to skip a term on another vendor can't be rendered for OpenConfig at all.
     * **An exclusion on only one side crashes the generator.** A term with `source-exclude` but no `destination-exclude`, or the reverse, fails with `TypeError: 'NoneType' object is not iterable`. Exclusions only work when both sides have one.

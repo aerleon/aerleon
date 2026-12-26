@@ -585,6 +585,27 @@ class OpenConfigTest(absltest.TestCase):
             aclgenerator.UnsupportedFilterError, openconfig.OpenConfig, pol, EXP_INFO
         )
 
+    def testMultipleAddressFamilies(self):
+        """More than one address family is rejected rather than picking one of them."""
+        for families in ('inet inet6', 'inet6 inet', 'inet mixed', 'inet6 mixed'):
+            with self.subTest(families):
+                header = GOOD_HEADER.replace('good-name-v4 inet', f'good-name {families}')
+                pol = policy.ParsePolicy(header + GOOD_DPORT, self.naming)
+                with self.assertRaisesRegex(
+                    aclgenerator.UnsupportedFilterError,
+                    'good-name has more than one address family',
+                ):
+                    openconfig.OpenConfig(pol, EXP_INFO)
+
+    def testFilterNamedAfterAddressFamily(self):
+        """A filter name only sets the address family if no other option does."""
+        for options, expected in (('mixed inet6', 'ACL_IPV6'), ('inet6', 'ACL_IPV6')):
+            with self.subTest(options):
+                header = GOOD_HEADER.replace('good-name-v4 inet', options)
+                pol = policy.ParsePolicy(header + GOOD_DPORT, self.naming)
+                acl = json.loads(str(openconfig.OpenConfig(pol, EXP_INFO)))
+                self.assertEqual([acl_set['type'] for acl_set in acl], [expected])
+
 
 if __name__ == '__main__':
     absltest.main()

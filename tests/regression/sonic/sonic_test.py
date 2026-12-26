@@ -78,6 +78,20 @@ class SONiCTest(absltest.TestCase):
         pol = policy.ParsePolicy(GOOD_HEADER + BAD_ICMP_TYPE, self.naming)
         self.assertRaises(aclgenerator.UnsupportedFilterError, sonic.SONiC, pol, EXP_INFO)
 
+    def testMultipleAddressFamilies(self):
+        """More than one address family is rejected rather than picking one of them."""
+        self.naming._ParseLine('CORP_EXTERNAL = 10.2.3.4/32 2001:4860:8000::5/128', 'networks')
+        self.naming._ParseLine('HTTP = 80/tcp', 'services')
+        for families in ('inet inet6', 'inet6 inet', 'inet mixed', 'inet6 mixed'):
+            with self.subTest(families):
+                header = GOOD_HEADER.replace('good-name-v4 inet', f'good-name {families}')
+                pol = policy.ParsePolicy(header + GOOD_TCP_EST, self.naming)
+                with self.assertRaisesRegex(
+                    aclgenerator.UnsupportedFilterError,
+                    'good-name has more than one address family',
+                ):
+                    sonic.SONiC(pol, EXP_INFO)
+
 
 if __name__ == '__main__':
     absltest.main()
