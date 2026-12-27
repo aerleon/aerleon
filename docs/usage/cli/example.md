@@ -1,9 +1,9 @@
 The examples on these pages share one project. It keeps its policies and definitions under `acl/`, rather than in the default `./policies` and `./def`, and lists them in `aerleon.yml`.
 
 <!-- --8<-- [start:example-project] -->
-=== "Folder Structure"
+## Aerleon Configuration Files
 
-    Every command runs from the top of the project, the folder that holds `aerleon.yml`:
+=== "Folder Structure"
 
     ```text
     .
@@ -96,7 +96,7 @@ The examples on these pages share one project. It keeps its policies and definit
           protocol: tcp
     ```
 
-The policy files:
+## Policy Files
 
 === "edge-inbound.yaml"
 
