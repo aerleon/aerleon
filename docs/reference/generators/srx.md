@@ -84,6 +84,13 @@ Any other option value is accepted but ignored.
 
 Each policy file renders to one file with the same name and a `.srx` extension, so `sample.yaml` renders `sample.srx`.
 
+### Address merging
+
+Addresses are merged in two cases whether or not `aclgen` runs with `--optimize` (see _[Optimizing addresses](../../usage/cli/aclgen.md#optimizing-addresses)_):
+
+- **Address book.** Neighbouring networks under the same name become one entry. A `WEB_SERVERS` of `10.1.1.0/25` and `10.1.1.128/25` gives one address book entry, `10.1.1.0/24`. Networks under different names are not merged with each other.
+- **Excludes.** `source-exclude` and `destination-exclude` are subtracted from the term's addresses, and what is left is merged. With `10.1.1.0/25` and `10.1.1.128/25` as the destination and `10.1.1.200/32` excluded, the term gets eight networks: `10.1.1.0/25`, then seven smaller ones covering the rest of `10.1.1.128/25`. With an exclude that overlaps neither network, the two are merged into `10.1.1.0/24`.
+
 ### Examples
 
 === "Sample policy"

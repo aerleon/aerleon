@@ -93,6 +93,12 @@ The following tokens are specific to Iptables:
 
 Each policy file renders to one file with the same name and **no extension**, so `sample.yaml` renders `sample`.
 
+<!-- --8<-- [start:address-merging] -->
+### Address merging
+
+For a term with `source-exclude` or `destination-exclude`, `aclgen` uses whichever form gives fewer rules: it either subtracts the excluded addresses and merges what is left, or adds a rule that returns from the term's chain for the excluded addresses. When it subtracts, the addresses are merged whether or not `aclgen` runs with `--optimize` (see _[Optimizing addresses](../../usage/cli/aclgen.md#optimizing-addresses)_). With `10.1.1.0/25` and `10.1.1.128/25` as the destination and an exclude that overlaps neither, the rule matches `-d 10.1.1.0/24`. With `10.1.1.200/32` excluded, the two networks stay separate and the term's chain starts with `-d 10.1.1.200/32 -j RETURN`.
+<!-- --8<-- [end:address-merging] -->
+
 ### Examples
 
 === "Sample policy"

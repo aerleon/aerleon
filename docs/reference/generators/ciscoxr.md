@@ -70,6 +70,8 @@ Each policy file renders to one file with the same name and a `.xacl` extension,
 | Term with no protocol | `permit ip any any` | `permit ipv4 any any` |
 | Protocols | Names outside Cisco's short list (`tcp`, `udp`, `icmp`, `gre`, …) are rendered as numbers, e.g. `esp` → `50` | Rendered by name, as written in the policy |
 
+--8<-- "docs/reference/generators/cisco.md:address-merging"
+
 ### Examples
 
 === "Sample policy"

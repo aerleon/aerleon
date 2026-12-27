@@ -61,6 +61,8 @@ Each policy file renders to one file with the same name and a `.nxacl` extension
 | Protocols | Names outside Cisco's short list (`tcp`, `udp`, `icmp`, `gre`, …) are rendered as numbers, e.g. `esp` → `50` | Rendered by name, as written in the policy, except `vrrp` (`112`) |
 | Repository tags | `remark $Id:$` | `remark "$Date:$"` and `remark "$Revision:$"` |
 
+--8<-- "docs/reference/generators/cisco.md:address-merging"
+
 ### Examples
 
 === "Sample policy"

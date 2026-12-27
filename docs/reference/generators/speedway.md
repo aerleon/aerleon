@@ -65,6 +65,8 @@ Each policy file renders to one file with the same name and a `.ipt` extension, 
 | Default policy line | `-P INPUT ACCEPT` | `:INPUT ACCEPT [0:0]` |
 | Jump to term chain | Before the term's rules | After the term's rules |
 
+--8<-- "docs/reference/generators/iptables.md:address-merging"
+
 ### Examples
 
 === "Sample policy"

@@ -58,6 +58,8 @@ Each policy file renders to one file with the same name and a `.jsl` extension, 
 |---|---|---|
 | ICMPv6 protocol name | `icmpv6` | `icmp6` |
 
+--8<-- "docs/reference/generators/juniper.md:address-merging"
+
 ### Examples
 
 === "Sample policy"

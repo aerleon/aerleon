@@ -5,3 +5,17 @@ details {
     border-radius: 4px;
     text-align: left;
 }
+
+/* Flag tables on the CLI usage pages: keep each flag name on one line.
+   Cells listing several aliases can still wrap between them. */
+.md-typeset .flag-table td:first-child code {
+    white-space: nowrap;
+    word-break: normal;
+}
+
+/* Default column: short values, never wrapped. */
+.md-typeset .flag-table td:nth-child(2),
+.md-typeset .flag-table td:nth-child(2) code {
+    white-space: nowrap;
+    word-break: normal;
+}
