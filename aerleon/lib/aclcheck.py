@@ -30,6 +30,7 @@ PossibleMatchReason: TypeAlias = Literal[
     "first-frag",
     "frag-offset",
     "packet-length",
+    "ip-options",
     "est",
     "tcp-est",
     "ip-opts",
@@ -425,6 +426,9 @@ class AclCheck:
             ret_str.append('frag-offset')
         if term.packet_length:
             ret_str.append('packet-length')
+        # IP options aren't passed so we need to register as a possible match
+        if term.ip_options:
+            ret_str.append('ip-options')
         # With tcp_flags on a tcp packet, established options are evaluated against the flags
         # (see _TcpFlagsMatch) rather than reported as possible matches.
         if 'established' in term.option and not self._tcp_flags_evaluated:

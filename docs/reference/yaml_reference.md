@@ -431,6 +431,7 @@ A Term must contain a `name` field naming the term.
 | terms[].hop-limit                 |            | number range                 | `hop-limit: "[MIN]-[MAX]"`                                                                                 |
 | terms[].hop-limit                 |            | number                       | `hop-limit: "[MAX]"`                                                                                       |
 | terms[].hop-limit                 |            | number                       | `hop-limit: [MAX]`                                                                                         |
+| terms[].ip-options                | Juniper    | list of words or numbers     | `ip-options: "[OPTION] ..."`                                                                               |
 | terms[].icmp-type                 |            | list of words                | `icmp-type: "[ICMP_TYPE] ..."`<br>`icmp-type: ["[ICMP_TYPE]", ...]`<br>See [ICMP_TYPE](#icmp_type).        |
 | terms[].icmp-code                 |            | list of numbers              | `icmp-code: "[CODE] ..."`                                                                                  |
 | terms[].icmp-code                 |            | list of numbers              | `icmp-code: ["[CODE]", ...]`                                                                               |

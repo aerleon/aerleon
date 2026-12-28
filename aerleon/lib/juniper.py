@@ -62,6 +62,10 @@ class JuniperFragmentInV6Error(Error):
     pass
 
 
+class JuniperIpOptionsError(Error):
+    pass
+
+
 class Config:
     """Config allows a configuration to be assembled easily.
 
@@ -145,6 +149,21 @@ class Term(aclgenerator.Term):
         'port-mirror': 'port-mirror',
     }
 
+    # IPv4 option keywords accepted by "ip-options" in JunOS family inet
+    # filters. Numeric option values (0-255) are also accepted.
+    _IP_OPTIONS = frozenset(
+        (
+            'any',
+            'loose-source-route',
+            'route-record',
+            'router-alert',
+            'security',
+            'stream-id',
+            'strict-source-route',
+            'timestamp',
+        )
+    )
+
     # the following lookup table is used to map between the various types of
     # filters the juniper generator can render.  As new differences are
     # encountered, they should be added to this table.  Accessing members
@@ -221,6 +240,16 @@ class Term(aclgenerator.Term):
 
             # some options need to modify the actions
             self.extra_actions = []
+
+            for ip_option in self.term.ip_options:
+                if ip_option in self._IP_OPTIONS:
+                    continue
+                if ip_option.isdigit() and 0 <= int(ip_option) <= 255:
+                    continue
+                raise JuniperIpOptionsError(
+                    f'Invalid ip-options value "{ip_option}" in term {self.term.name}. '
+                    f'Valid values are 0-255 or one of: {", ".join(sorted(self._IP_OPTIONS))}'
+                )
 
     def __str__(self):
         config = Config(indent=self._DEFAULT_INDENT)
@@ -336,6 +365,7 @@ class Term(aclgenerator.Term):
             or self.term.forwarding_class_except
             or self.term.fragment_offset
             or self.term.hop_limit
+            or self.term.ip_options
             or self.term.next_ip
             or self.term.port
             or self.term.precedence
@@ -528,6 +558,10 @@ class Term(aclgenerator.Term):
             # fragment offset
             if self.term.fragment_offset:
                 config.Append(f'fragment-offset {self.term.fragment_offset};')
+
+            # ip options, only valid in family inet.
+            if self.term.ip_options:
+                config.Append(f'ip-options {self._Group(self.term.ip_options)}')
 
             # icmp-types
             icmp_types = ['']
@@ -966,6 +1000,7 @@ class Juniper(aclgenerator.ACLGenerator):
             'fragment_offset',
             'hop_limit',
             'icmp_code',
+            'ip_options',
             'logging',
             'loss_priority',
             'next_ip',
@@ -1082,6 +1117,11 @@ class Juniper(aclgenerator.ACLGenerator):
                     if 'is-fragment' in term.option and term_filter_type == 'inet6':
                         raise JuniperFragmentInV6Error(
                             f'The term {term.name} uses "is-fragment" but is a v6 policy.'
+                        )
+
+                    if term.ip_options and term_filter_type != 'inet':
+                        raise JuniperIpOptionsError(
+                            f'The term {term.name} uses "ip-options" which is invalid in a {term_filter_type} term.'
                         )
 
                     new_terms.append(
