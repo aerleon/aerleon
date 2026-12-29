@@ -2605,8 +2605,7 @@ def p_filter_term_spec(p):
 
 def p_one_or_more_strings(p: YaccProduction) -> None:
     """one_or_more_strings : one_or_more_strings STRING
-    | STRING
-    |"""
+    | STRING"""
     if len(p) > 1:
         if type(p[1]) == type([]):
             p[1].append(p[2])
@@ -2657,8 +2656,7 @@ def p_strings_or_ints(p: YaccProduction) -> None:
     """strings_or_ints : strings_or_ints STRING
     | strings_or_ints INTEGER
     | STRING
-    | INTEGER
-    |"""
+    | INTEGER"""
     if len(p) > 1:
         if type(p[1]) is list:
             p[1].append(p[2])

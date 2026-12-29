@@ -656,6 +656,19 @@ class PolicyTest(parameterized.TestCase):
         pol = HEADER + BAD_TERM_1
         self.assertRaises(policy.ParseError, policy.ParsePolicy, pol, self.naming)
 
+    @parameterized.named_parameters(
+        ('SourceAddress', 'source-address'),
+        ('DestinationAddress', 'destination-address'),
+        ('Protocol', 'protocol'),
+    )
+    def testEmptyValue(self, keyword):
+        pol = HEADER + f"""
+term empty-value {{
+  {keyword}::
+  action:: accept
+}}"""
+        self.assertRaises(policy.ParseError, policy.ParsePolicy, pol, self.naming)
+
     def testMissingHeader(self):
         pol = GOOD_TERM_1 + GOOD_TERM_2
         self.assertRaises(policy.ParseError, policy.ParsePolicy, pol, self.naming)
